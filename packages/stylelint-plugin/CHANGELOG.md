@@ -2,6 +2,16 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.6.1
+
+### Fixed
+
+- Resolve relative imports in the published declarations under TypeScript NodeNext.
+
+### Security
+
+- Require Node.js >=24.24.0 <25.
+
 ## 0.6.0
 
 ### Fixed

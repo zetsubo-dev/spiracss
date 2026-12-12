@@ -2,6 +2,13 @@
 
 All notable changes to this extension will be documented in this file.
 
+## 0.6.1
+
+### Changed
+
+- Use Node.js 24.24.0 for development and packaging. The VS Code host requirement is unchanged.
+- Update the bundled HTML CLI to 0.6.1 with css-what 8.1.0.
+
 ## 0.6.0
 
 ### Added

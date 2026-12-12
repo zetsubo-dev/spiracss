@@ -39,7 +39,7 @@ const fixture = (t) => {
 
 for (const [name, parentRequire] of [['ESLint 10.14.0', eslintRequire], ['ESLint config-array 0.23.5', configArrayRequire], ['TypeScript ESTree 8.72.1', tsEstreeRequire]]) {
   test(`${name}: parent-resolved minimatch supports the used matcher APIs`, () => {
-    assert.equal(parentRequire('minimatch/package.json').version, '11.0.5')
+    assert.equal(parentRequire('minimatch/package.json').version, '11.0.10')
     const { Minimatch, minimatch } = parentRequire('minimatch')
     const matcher = new Minimatch('**/*.{html,webc}', { dot: true, matchBase: true })
     assert.equal(matcher.match('src/component.webc'), true)
@@ -64,7 +64,7 @@ test('ESLint patched parents preserve real flat-config file and ignore selection
 for (const [name, parentRequire] of parents) {
   test(`${name}: patched glob preserves sync/async discovery and ignores`, async (t) => {
     const cwd = fixture(t)
-    assert.equal(parentRequire('glob/package.json').version, '14.0.4')
+    assert.equal(parentRequire('glob/package.json').version, '14.0.7')
     const glob = parentRequire('glob')
     const options = { cwd, nodir: true, dot: true, posix: true, windowsPathsNoEscape: true, ignore: ['**/*.test.js'] }
     const expected = ['src/.hidden.js', 'src/main.js', 'src/nested/child.ts']
@@ -87,7 +87,7 @@ for (const [name, parentRequire] of parents) {
   })
 
   test(`${name}: patched minimatch preserves include/exclude matching`, () => {
-    assert.equal(parentRequire('minimatch/package.json').version, '11.0.5')
+    assert.equal(parentRequire('minimatch/package.json').version, '11.0.10')
     const { minimatch } = parentRequire('minimatch')
     assert.equal(minimatch('src/nested/child.ts', 'src/**/*.{js,ts}'), true)
     assert.equal(minimatch('src/skip.test.js', '**/*.test.js'), true)

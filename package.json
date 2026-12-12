@@ -1,12 +1,12 @@
 {
   "name": "spiracss-monorepo",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "scripts": {
     "test:tooling": "node --test scripts/tooling-compat.test.mjs"
   },
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.24.0 <25"
   },
   "packageManager": "pnpm@11.28.5"
 }

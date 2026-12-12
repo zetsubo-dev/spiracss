@@ -2,6 +2,13 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.6.1
+
+### Security
+
+- Require Node.js >=24.24.0 <25.
+- Update the bundled CSS selector parser to css-what 8.1.0. Consumers no longer install a second copy of Cheerio.
+
 ## 0.6.0
 
 ### Added

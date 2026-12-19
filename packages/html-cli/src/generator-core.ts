@@ -1431,7 +1431,9 @@ const MAX_DIAGNOSTIC_PATH_DEPTH = 32
 const diagnosticTargetPath = (targetPath?: HtmlTargetPath): HtmlTargetPath | undefined =>
   targetPath && targetPath.length <= MAX_DIAGNOSTIC_PATH_DEPTH ? targetPath : undefined
 
-function logicalChildElements($: CheerioAPI, elem: Element): Element[] {
+type ElementQuery = (element: Element) => { children(): { get(): Element[] } }
+
+function logicalChildElements($: ElementQuery, elem: Element): Element[] {
   if (elem.tagName.toLowerCase() !== 'template') {
     return $(elem).children().get().filter(isTagElement)
   }
@@ -1455,7 +1457,7 @@ type DepthExceeded = {
   targetPath: HtmlTargetPath
 }
 
-function findDepthExceeded($: CheerioAPI, roots: Element[]): DepthExceeded | undefined {
+function findDepthExceeded($: ElementQuery, roots: Element[]): DepthExceeded | undefined {
   const stack = roots.map((root, index) => ({
     node: root,
     depth: 0,
@@ -1489,7 +1491,7 @@ type ClassedRoot = {
   targetPath: HtmlTargetPath
 }
 
-function collectClassedDescendantRoots($: CheerioAPI, roots: Element[]): ClassedRoot[] {
+function collectClassedDescendantRoots($: ElementQuery, roots: Element[]): ClassedRoot[] {
   const result: ClassedRoot[] = []
   const stack = roots
     .map((root, index) => ({
@@ -1520,7 +1522,7 @@ function collectClassedDescendantRoots($: CheerioAPI, roots: Element[]): Classed
 }
 
 function collectDeep(
-  $: CheerioAPI,
+  $: ElementQuery,
   node: Element,
   naming: NamingOptions,
   policy: NormalizedSelectorPolicy,
@@ -1547,7 +1549,7 @@ function collectDeep(
 }
 
 function buildTreeInternal(
-  $: CheerioAPI,
+  $: ElementQuery,
   elem: Element,
   naming: NamingOptions,
   policy: NormalizedSelectorPolicy,
@@ -1632,20 +1634,20 @@ function buildTreeInternal(
 }
 
 export function buildTree(
-  $: CheerioAPI,
+  $: ElementQuery,
   elem: Element,
   naming: NamingOptions,
   depth?: number
 ): ComponentStructure | null
 export function buildTree(
-  $: CheerioAPI,
+  $: ElementQuery,
   elem: Element,
   naming: NamingOptions,
   selectorPolicy?: SelectorPolicy,
   depth?: number
 ): ComponentStructure | null
 export function buildTree(
-  $: CheerioAPI,
+  $: ElementQuery,
   elem: Element,
   naming: NamingOptions,
   selectorPolicy?: SelectorPolicy,
@@ -1653,7 +1655,7 @@ export function buildTree(
   depth?: number
 ): ComponentStructure | null
 export function buildTree(
-  $: CheerioAPI,
+  $: ElementQuery,
   elem: Element,
   naming: NamingOptions,
   selectorPolicyOrDepth?: SelectorPolicy | number,

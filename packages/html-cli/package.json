@@ -1,6 +1,6 @@
 {
   "name": "@spiracss/html-cli",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "SpiraCSS CLI for HTML-to-SCSS generation, structure linting, and placeholder formatting.",
   "homepage": "https://spiracss.jp",
   "repository": {
@@ -9,7 +9,7 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.24.0 <25"
   },
   "keywords": [
     "spiracss",
@@ -70,12 +70,12 @@
     "@babel/parser": "7.29.11",
     "@astrojs/compiler": "4.0.0",
     "@vue/compiler-dom": "3.5.45",
-    "cheerio": "^1.2.0",
     "domhandler": "^5.0.3",
     "entities": "6.0.1",
     "parse5": "7.3.0"
   },
   "devDependencies": {
+    "cheerio": "^1.2.0",
     "@html-eslint/parser": "0.68.0",
     "@typescript-eslint/parser": "8.72.1",
     "astro-eslint-parser": "3.2.0",

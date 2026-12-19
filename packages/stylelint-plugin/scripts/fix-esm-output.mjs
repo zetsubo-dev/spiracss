@@ -49,7 +49,7 @@ const walk = (dir) => {
       walk(fullPath)
       continue
     }
-    if (entry.isFile() && entry.name.endsWith('.js')) {
+    if (entry.isFile() && (entry.name.endsWith('.js') || entry.name.endsWith('.d.ts'))) {
       updateFile(fullPath)
     }
   }

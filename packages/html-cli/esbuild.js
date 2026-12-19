@@ -1,3 +1,4 @@
+const { chmodSync } = require('node:fs')
 const esbuild = require('esbuild')
 const { buildParserAssets } = require('./scripts/build-parser-assets.cjs')
 
@@ -70,6 +71,9 @@ async function main() {
   } else {
     await libCtx.rebuild()
     await cliCtx.rebuild()
+    for (const path of Object.values(require('./package.json').bin)) {
+      chmodSync(path, 0o755)
+    }
     await libCtx.dispose()
     await cliCtx.dispose()
   }

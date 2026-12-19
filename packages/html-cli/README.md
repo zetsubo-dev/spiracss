@@ -16,7 +16,7 @@ Beta release. Breaking changes may still occur.
 
 ## Requirements
 
-- Node.js >= 24.22.3 and < 25 (Node.js 24 LTS; from 0.6.0)
+- Node.js >= 24.24.0 and < 25 (Node.js 24 LTS; from 0.6.1)
 
 Version 0.5.1 requires Node.js >= 24.22.2 and < 25.
 Use the latest Node.js 24 security patch.

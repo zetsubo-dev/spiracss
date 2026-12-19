@@ -1,4 +1,4 @@
-# SpiraCSS AI Agent Full Reference v0.6.0
+# SpiraCSS AI Agent Full Reference v0.6.1
 
 This is the optional full reference. Start with the [AI agent guide](https://spiracss.jp/downloads/spiracss-ai-agent-doc.md) and load this file only when the current diagnostic and focused rule pages are insufficient.
 The project config and current tool output remain authoritative. If they conflict with this reference, follow the tool output, re-check the config, and report the mismatch.
@@ -11,10 +11,10 @@ The project config and current tool output remain authoritative. If they conflic
 
 Defaults are only an explicit fallback for HTML tools when config is missing. Stylelint requires a config (path or object) with aliasRoots; if missing, stop and report. If you use a path, spiracss.config.js must be readable. Do not use defaults for final decisions if config exists.
 
-Version compatibility: @spiracss/stylelint-plugin v0.6.0, @spiracss/html-cli v0.6.0.
+Version compatibility: @spiracss/stylelint-plugin v0.6.1, @spiracss/html-cli v0.6.1.
 If actual tool versions differ or cannot be confirmed, stop and ask before applying rules from this document.
 
-Version 0.6.0 requires Node.js `>=24.22.3 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
+Version 0.6.1 requires Node.js `>=24.24.0 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
 
 ## 1. Design Overview (minimum)
 
@@ -465,6 +465,8 @@ Stylelint:
 
 ### 12.2 Minimal execution recipes (reference)
 
+If the project already has a Stylelint config, use it. The examples below also need `stylelint-scss` and `postcss-scss`, which `@spiracss/stylelint-plugin` does not install. Check that the config can resolve both before you use an example.
+
 Stylelint config (config object):
 ```js
 // stylelint.config.js
@@ -526,7 +528,9 @@ Note: examples use `npx`. npx may auto-install packages; do not run it without e
 - spiracss-html-lint: `--json`, `--selection`, `--stdin`, `--allow-provisional`
 - spiracss-html-format: `--output` (`-o`), `--stdin`
 
-For `--json` output, a missing config returns `ok: false`, `status: "blocked"`, `blocked.code: "CONFIG_MISSING"`, and exit code 1 unless `--allow-provisional` is passed. With explicit provisional execution, the command may continue but returns `ok: false`, `status: "provisional"`, `config.status: "missing"`, `provisional: true`, and exit code 1; never treat that result as final project validation. `--ignore-structure-errors` may continue generation, but returns `ok: false`, `status: "ignored"`, and exit code 1. Each issue includes `path`; element-targeted issues include `targetPath` and source `position` when the source element can be mapped. Classless or dynamic-class issues also include `target.tagName` and `target.siblingIndex` to disambiguate repeated ancestors.
+For `--json` output, a missing config returns `ok: false`, `status: "blocked"`, `blocked.code: "CONFIG_MISSING"`, and exit code 1 unless `--allow-provisional` is passed. With explicit provisional execution, the command may continue but returns `ok: false`, `status: "provisional"`, `config.status: "missing"`, `provisional: true`, and exit code 1; never treat that result as final project validation. `--ignore-structure-errors` may continue generation, but returns `ok: false`, `status: "ignored"`, and exit code 1. If no SCSS can be generated, it returns `status: "blocked"` with `blocked.code: "GENERATION_ERROR"` instead.
+
+Each issue includes `path`. `targetPath`, `position`, and `target` are optional, so check that a field exists before you use it. When `targetPath` is present, its last entry gives the `tagName` and `siblingIndex` of the reported element and tells repeated elements apart. JSX, TSX, and Vue issues can omit `targetPath`; use `position` to find the element.
 
 ## 13. Lint-Driven Fix Loop (use error messages)
 
@@ -573,7 +577,7 @@ Definition of done:
 - If any HTML was modified or used as input for SCSS generation, HTML lint must pass in the appropriate mode. If `DYNAMIC_CLASS_UNRESOLVED` is present, stop and resolve the binding before applying a classless-tag fix. Other template syntax may still require manual review when the parser cannot materialize its contents.
 - Stylelint passes AND @rel path validation passes (when validatePath=true).
 
-### 13.1 Stylelint message keys (v0.4.4)
+### 13.1 Stylelint message keys
 
 Stylelint messages include a stable message key and a docs URL with an anchor like `#invalidName`.
 This document lists keys + meanings only; exact message text may change, so rely on tool output.
@@ -600,6 +604,9 @@ spiracss/class-structure:
 - rootSelectorMissingBlock: selector must include the root Block
 - rootSelectorNeedNesting: root compound selector (e.g. `.block.external`) must be moved under the root as nested `&...`
 - missingRootBlock: no root Block found
+- rootScopeRequired: component root uses class syntax, but the configured root style is `scope` or `scope-explicit`; wrap it as `@scope (.block) { :scope { ... } }`
+- childScopeNotAllowed: `@scope` is used in a child Block file under `childDir`; write the child Block in class syntax
+- scopeOwnerAmbiguous: the owner of a scope around another Block scope is unclear; match the filename to the component Block, or declare a thematic wrapper in `external.classes` / `external.prefixes`
 - fileNameMismatch: root Block name must match filename (rootFile/rootCase)
 - selectorParseFailed: selector parse failed; some checks were skipped (Stylelint rule severity; error by default)
 
@@ -670,7 +677,7 @@ spiracss/rel-comments:
 - childMismatch: child name does not match the `@rel` target
 - selectorParseFailed: selector parse failed; some checks were skipped (Stylelint rule severity; error by default)
 
-### 13.2 Autonomy coverage (v0.4.4)
+### 13.2 Autonomy coverage
 
 Scope: static HTML classes and SCSS selectors; unsupported selectors may be skipped without warnings. Dynamic class bindings and selectorParseFailed/selectorResolutionSkipped reduce coverage.
 

@@ -380,8 +380,14 @@ suite('SpiraCSS HTML to SCSS Extension Test Suite', () => {
           await vscode.commands.executeCommand('extension.generateSpiracssScssFromRoot')
           await hideOutputPanel()
 
-          const diagnostics = vscode.languages.getDiagnostics(document.uri).filter((issue) => issue.source === 'SpiraCSS')
-          assert.deepStrictEqual(diagnostics.map((issue) => issue.code), expectedCodes, uri.toString())
+          const diagnostics = vscode.languages
+            .getDiagnostics(document.uri)
+            .filter((issue) => issue.source === 'SpiraCSS')
+          assert.deepStrictEqual(
+            diagnostics.map((issue) => issue.code),
+            expectedCodes,
+            uri.toString()
+          )
           assert.deepStrictEqual(fs.readdirSync(tempDir).sort(), entries, 'Lint failures must not generate SCSS')
         } finally {
           await vscode.window.showTextDocument(document)

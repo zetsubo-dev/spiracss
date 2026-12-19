@@ -316,9 +316,7 @@ export function adaptJsxAst(
       return combined ? [{ ...node, guard: combined }] : []
     })
   const coexist = (roots: MarkupElement[]): boolean =>
-    roots.some((left, a) =>
-      roots.slice(a + 1).some((right) => combineGuards(left.guard ?? {}, right.guard ?? {}))
-    )
+    roots.some((left, a) => roots.slice(a + 1).some((right) => combineGuards(left.guard ?? {}, right.guard ?? {})))
   const buildExpression = (
     expression: Ast | undefined,
     rootRule: boolean,

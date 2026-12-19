@@ -51,10 +51,10 @@ export function markupFailure(
       path: [],
       ...(data?.sourceRange || typeof data?.pos === 'number'
         ? {
-            range: [
-              offset,
-              Math.max(offset, Math.min(index.source.length, data?.sourceRange?.[1] ?? offset))
-            ] as [number, number]
+            range: [offset, Math.max(offset, Math.min(index.source.length, data?.sourceRange?.[1] ?? offset))] as [
+              number,
+              number
+            ]
           }
         : {})
     },

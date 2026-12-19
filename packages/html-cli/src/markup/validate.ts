@@ -244,11 +244,7 @@ export function validateMarkup(
         })
       for (const attribute of state.unknown) {
         const applicable = ['block', 'element'].includes(rules.classify(base))
-        if (
-          applicable &&
-          rules.policy.state.mode === 'data' &&
-          rules.policy.state.ariaKeys.includes(attribute.name)
-        )
+        if (applicable && rules.policy.state.mode === 'data' && rules.policy.state.ariaKeys.includes(attribute.name))
           generationUnenumeratedSites.add(`${occurrence}:${attribute.name}`)
         const needsValue =
           (rules.policy.variant.mode === 'data' && rules.policy.variant.dataKeys.includes(attribute.name)) ||

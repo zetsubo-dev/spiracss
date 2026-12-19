@@ -239,8 +239,7 @@ describe('finite original-source and generation contract', () => {
     for (const expression of ['null', 'undefined', 'true', 'open'])
       it(`V fallback ${binding} attribute ${expression} preserves absence, literals and unknown values`, async () => {
         for (const key of ['aria-expanded', 'data-variant']) {
-          const attributes =
-            binding === 'direct' ? `:${key}="${expression}"` : `v-bind="{'${key}':${expression}}"`
+          const attributes = binding === 'direct' ? `:${key}="${expression}"` : `v-bind="{'${key}':${expression}}"`
           const source = `<template><div class="card-list" ${attributes}/></template>`
           const result = await lintBothEntries(source, 'vue')
           assertEntryParity(source, result)
@@ -464,9 +463,10 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
         const result = await lintBothEntries(source, 'vue', config)
         assertEntryParity(source, result)
         assert.strictEqual(result.native.status, 'failed')
-        assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]), [
-          ['SOURCE_RELATION_UNRESOLVED', 'unresolved', [source.indexOf(key), source.indexOf(key) + key.length]]
-        ])
+        assert.deepStrictEqual(
+          result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]),
+          [['SOURCE_RELATION_UNRESOLVED', 'unresolved', [source.indexOf(key), source.indexOf(key) + key.length]]]
+        )
         assert.strictEqual(result.native.metrics.expressionParses, 0)
         assert.strictEqual(supplied(source, config).metrics.expressionParses, 0)
       })
@@ -485,14 +485,15 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
     const source = '<template><div class="card-list" :class/></template>'
     const result = await lintBothEntries(source, 'vue')
     assertEntryParity(source, result)
-    assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.range]), [
-      ['DYNAMIC_CLASS_UNRESOLVED', [source.lastIndexOf('class'), source.lastIndexOf('class') + 5]]
-    ])
+    assert.deepStrictEqual(
+      result.native.errors.map((issue) => [issue.code, issue.range]),
+      [['DYNAMIC_CLASS_UNRESOLVED', [source.lastIndexOf('class'), source.lastIndexOf('class') + 5]]]
+    )
     assert.strictEqual(result.native.metrics.expressionParses, 0)
   })
   for (const attributes of [
-    'v-bind="{\'data-variant\':\'small\'}" :data-variant',
-    ':data-variant v-bind="{\'data-variant\':\'small\'}"'
+    "v-bind=\"{'data-variant':'small'}\" :data-variant",
+    ":data-variant v-bind=\"{'data-variant':'small'}\""
   ])
     it(`preserves ordered winners ${attributes}`, async () => {
       const source = `<template><div class="card-list" ${attributes}/></template>`
@@ -512,7 +513,10 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
     assert.ok(attribute.directive && attribute.value?.expression?.type === 'Identifier')
     assert.strictEqual(attribute.value.expression.name, 'dataVariant')
     const document = adaptVueAst(source, parsed.ast, 'root', {})
-    assert.deepStrictEqual(document.roots[0].attributes.find((item) => item.name === 'data-variant')!.alternatives?.[0].range, attribute.value.expression.range)
+    assert.deepStrictEqual(
+      document.roots[0].attributes.find((item) => item.name === 'data-variant')!.alternatives?.[0].range,
+      attribute.value.expression.range
+    )
     assert.strictEqual(document.index.metrics.expressionParses, 0)
   })
   for (const key of ['data-variant', 'class'])
@@ -522,14 +526,32 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
       const start = source.indexOf('=""') + 2
       const code = key === 'class' ? 'DYNAMIC_CLASS_UNRESOLVED' : 'SOURCE_RELATION_UNRESOLVED'
       assert.deepStrictEqual(hostRanges(source, result), [[code, [start, start]]])
-      assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.range]), [[code, [start, start]]])
+      assert.deepStrictEqual(
+        result.native.errors.map((issue) => [issue.code, issue.range]),
+        [[code, [start, start]]]
+      )
     })
   const malformed = [
     ['v-if', '<template><div class="card-list"><span v-if="a +" class="body"/></div></template>', [], 45],
-    ['class', '<template><div class="card-list" :class="a +"/></template>', [['DYNAMIC_CLASS_UNRESOLVED', [41, 44]]], 41],
-    ['data', '<template><div class="card-list" :data-variant="a +"/></template>', [['SOURCE_RELATION_UNRESOLVED', [48, 51]]], 48],
+    [
+      'class',
+      '<template><div class="card-list" :class="a +"/></template>',
+      [['DYNAMIC_CLASS_UNRESOLVED', [41, 44]]],
+      41
+    ],
+    [
+      'data',
+      '<template><div class="card-list" :data-variant="a +"/></template>',
+      [['SOURCE_RELATION_UNRESOLVED', [48, 51]]],
+      48
+    ],
     ['duplicate', '<template><div class="card-list" class="body"/></template>', [['PARSE_ERROR', [33, 33]]], 33],
-    ['unclosed quote', '<template><div class="card-list" :data-variant="open></div></template>', [['PARSE_ERROR', [70, 70]]], 70],
+    [
+      'unclosed quote',
+      '<template><div class="card-list" :data-variant="open></div></template>',
+      [['PARSE_ERROR', [70, 70]]],
+      70
+    ],
     ['interpolation', '<template><div class="card-list">{{ a + }}</div></template>', [], 36]
   ] as const
   for (const [label, source, expected, nativeStart] of malformed)
@@ -537,7 +559,10 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
       const result = await lintBothEntries(source, 'vue')
       assert.deepStrictEqual(hostRanges(source, result), expected)
       const direct = supplied(source)
-      assert.deepStrictEqual(direct.errors.map((issue) => [issue.code, issue.range]), expected)
+      assert.deepStrictEqual(
+        direct.errors.map((issue) => [issue.code, issue.range]),
+        expected
+      )
       const syntax = expected.find(([code]) => code === 'PARSE_ERROR')
       assert.strictEqual(direct.status, syntax ? 'blocked' : expected.length ? 'failed' : 'pass')
       if (syntax) {
@@ -552,14 +577,31 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
   it('ignores out-of-template records and unclassified codes rather than blanket failing', () => {
     const source = '<template><div class="card-list">1 < 2</div></template><script>const n=1</script>'
     const parsed = vueParser.parseForESLint(source, { range: true, loc: true })
-    parsed.ast.templateBody!.errors.push({ code: 'duplicate-attribute', index: source.length, message: 'outside' } as never)
+    parsed.ast.templateBody!.errors.push({
+      code: 'duplicate-attribute',
+      index: source.length,
+      message: 'outside'
+    } as never)
     const document = adaptVueAst(source, parsed.ast, 'root', {})
     assert.strictEqual(document.issues.length, 0)
     assert.strictEqual(supplied(source).status, 'pass')
   })
   const boundaries = [
-    ['missing pair', '<div class="card-list"><span class="body">', [[10, 33], [33, 52]], []],
-    ['implicit p', '<div class="card-list"><p class="body"><div class="title"></div></p></div>', [[33, 49]], [[74, 74]]],
+    [
+      'missing pair',
+      '<div class="card-list"><span class="body">',
+      [
+        [10, 33],
+        [33, 52]
+      ],
+      []
+    ],
+    [
+      'implicit p',
+      '<div class="card-list"><p class="body"><div class="title"></div></p></div>',
+      [[33, 49]],
+      [[74, 74]]
+    ],
     ['implicit li', '<ul class="card-list"><li class="body">a<li class="title">b</li></ul>', [[32, 49]], []],
     ['stray', '<div class="card-list"></span></div>', [], [[33, 33]]],
     ['component', '<Card class="card-list"><span class="body"></span>', [[10, 34]], []],
@@ -570,29 +612,47 @@ describe('Vue omitted bindings and supplied tag boundaries', () => {
       const source = `<template>${body}</template>`
       const result = await lintBothEntries(source, 'vue')
       const direct = supplied(source)
-      const expected = [...missing.map((range) => [range, missingReason, missingCondition]), ...stray.map((range) => [range, strayReason, strayCondition])]
+      const expected = [
+        ...missing.map((range) => [range, missingReason, missingCondition]),
+        ...stray.map((range) => [range, strayReason, strayCondition])
+      ]
       assert.strictEqual(direct.status, 'failed')
       assert.strictEqual(direct.coverage.elements, 0)
-      assert.deepStrictEqual(direct.errors.map((issue) => [issue.range, issue.reason, issue.repair?.conditions[0]]), expected)
+      assert.deepStrictEqual(
+        direct.errors.map((issue) => [issue.range, issue.reason, issue.repair?.conditions[0]]),
+        expected
+      )
       for (const issue of direct.errors) {
         assert.strictEqual(issue.code, 'SOURCE_RELATION_UNRESOLVED')
         assert.strictEqual(issue.kind, 'unresolved')
-        assert.deepStrictEqual(issue.repair, { conditions: [issue.reason === missingReason ? missingCondition : strayCondition], effective: {} })
+        assert.deepStrictEqual(issue.repair, {
+          conditions: [issue.reason === missingReason ? missingCondition : strayCondition],
+          effective: {}
+        })
       }
-      assert.deepStrictEqual(hostRanges(source, result), expected.map(([range]) => ['SOURCE_RELATION_UNRESOLVED', range]))
+      assert.deepStrictEqual(
+        hostRanges(source, result),
+        expected.map(([range]) => ['SOURCE_RELATION_UNRESOLVED', range])
+      )
       if (label === 'implicit p') assert.strictEqual(result.native.status, 'pass')
       else assert.strictEqual(result.native.status, 'blocked')
     })
   it('suppresses recovered-tree naming and root-count alternatives', async () => {
     const source = '<template><Card class="Bad_Name"><span class="Bad_Name"></span></template>'
     const result = await lintBothEntries(source, 'vue')
-    assert.deepStrictEqual(result.host.messages.map((message) => message.messageId), ['SOURCE_RELATION_UNRESOLVED'])
+    assert.deepStrictEqual(
+      result.host.messages.map((message) => message.messageId),
+      ['SOURCE_RELATION_UNRESOLVED']
+    )
     assert.ok(supplied(source).errors.every((issue) => issue.reason === missingReason))
   })
   it('takes priority over recovered boundaries', () => {
     const source = '<template><div class="Bad_Name" class="title"><span></template>'
     const result = supplied(source)
-    assert.deepStrictEqual(result.errors.map((issue) => issue.code), ['PARSE_ERROR'])
+    assert.deepStrictEqual(
+      result.errors.map((issue) => issue.code),
+      ['PARSE_ERROR']
+    )
   })
   for (const body of [
     '<div class="card-list"><span class="body"></span></div>',
@@ -693,25 +753,32 @@ describe('valid Vue expression settings', () => {
     it(`${label} does not promote host expression recovery to Spira syntax`, async () => {
       const eslint = new ESLint({
         overrideConfigFile: true,
-        overrideConfig: [{
-          files: ['**/*.vue'],
-          languageOptions: {
-            parser: vueParser,
-            parserOptions: {
-              ecmaVersion: 'latest',
-              sourceType: 'module',
-              ecmaFeatures: { jsx: true },
-              ...(withTs ? { parser: tsParser } : {}),
-              ...(disableFilter ? { vueFeatures: { filter: false } } : {})
-            }
-          },
-          plugins: { spiracss: plugin },
-          rules: { 'spiracss/markup': ['error', { config: {}, format: 'vue', mode: 'root' }] }
-        }]
+        overrideConfig: [
+          {
+            files: ['**/*.vue'],
+            languageOptions: {
+              parser: vueParser,
+              parserOptions: {
+                ecmaVersion: 'latest',
+                sourceType: 'module',
+                ecmaFeatures: { jsx: true },
+                ...(withTs ? { parser: tsParser } : {}),
+                ...(disableFilter ? { vueFeatures: { filter: false } } : {})
+              }
+            },
+            plugins: { spiracss: plugin },
+            rules: { 'spiracss/markup': ['error', { config: {}, format: 'vue', mode: 'root' }] }
+          }
+        ]
       })
       const host = (await eslint.lintText(source, { filePath: 'r3.vue' }))[0]
       assert.deepStrictEqual(host.messages, [], label)
-      const native = lintMarkup(source, { format: 'vue', mode: 'root', config: {}, parsers: await loadMarkupParsers(['vue']) })
+      const native = lintMarkup(source, {
+        format: 'vue',
+        mode: 'root',
+        config: {},
+        parsers: await loadMarkupParsers(['vue'])
+      })
       assert.strictEqual(native.status, 'pass', label)
       assert.deepStrictEqual(native.errors, [], label)
     })
@@ -773,9 +840,10 @@ describe('supplied Vue static bind spelling', () => {
       }
     })
     assert.strictEqual(result.status, 'blocked')
-    assert.deepStrictEqual(result.errors.map((issue) => [issue.code, issue.range, issue.message]), [
-      ['PARSE_ERROR', [46, 46], 'duplicate-attribute']
-    ])
+    assert.deepStrictEqual(
+      result.errors.map((issue) => [issue.code, issue.range, issue.message]),
+      [['PARSE_ERROR', [46, 46], 'duplicate-attribute']]
+    )
   })
 })
 
@@ -939,7 +1007,10 @@ describe('Astro Fragment source correspondence and ownership', () => {
       }
     })
     it(`${family} reports real invalid classes at their own UTF-16 ranges with repair context`, async () => {
-      for (const [input, start] of [[source, shorthandStart], [named, namedStart]] as const) {
+      for (const [input, start] of [
+        [source, shorthandStart],
+        [named, namedStart]
+      ] as const) {
         const bad = input.replace(elements === 2 ? 'class="body"' : 'class="card-list"', 'class="Bad_Name"')
         const result = await lintBothEntries(bad, 'astro', config)
         assertEntryParity(bad, result)
@@ -967,17 +1038,30 @@ describe('Astro Fragment source correspondence and ownership', () => {
   }
   const expressions = [
     ['inline', '<div class="card-list"><>{open && <p class="body">text</p>}</></div>', 2],
-    ['multiline', '<ul class="card-list">\n  <>\n    {items.map((item) => (\n      <li class="item">{item.name}</li>\n    ))}\n  </>\n</ul>', 2],
-    ['nested', '<div class="card-list"><>{open && <p class="body">{more && <span class="label">x</span>}</p>}</></div>', 3],
+    [
+      'multiline',
+      '<ul class="card-list">\n  <>\n    {items.map((item) => (\n      <li class="item">{item.name}</li>\n    ))}\n  </>\n</ul>',
+      2
+    ],
+    [
+      'nested',
+      '<div class="card-list"><>{open && <p class="body">{more && <span class="label">x</span>}</p>}</></div>',
+      3
+    ],
     ['ternary', '<div class="card-list"><>{open ? <p class="body">a</p> : <span class="label">b</span>}</></div>', 3],
     ['two', '<div class="card-list"><>{a && <p class="body">x</p>}{b && <i class="label">y</i>}</></div>', 3],
-    ['inner-fragment', '<div class="card-list">{items.map((i) => <>{ok && <p class="body">x</p>}<b class="label"/></>)}</div>', 3]
+    [
+      'inner-fragment',
+      '<div class="card-list">{items.map((i) => <>{ok && <p class="body">x</p>}<b class="label"/></>)}</div>',
+      3
+    ]
   ] as const
   for (const [name, source, elements] of expressions)
     it(`${name} preserves complete expressions, authored fragments and generated child order`, async () => {
-      const control = name === 'inner-fragment'
-        ? '<div class="card-list"><p class="body">x</p><b class="label"/></div>'
-        : source.replace('<>', '').replace('</>', '')
+      const control =
+        name === 'inner-fragment'
+          ? '<div class="card-list"><p class="body">x</p><b class="label"/></div>'
+          : source.replace('<>', '').replace('</>', '')
       for (const input of [source, control]) {
         const result = await lintBothEntries(input, 'astro', config)
         assertEntryParity(input, result)
@@ -1003,15 +1087,20 @@ describe('Astro Fragment source correspondence and ownership', () => {
   it('keeps the inline condition and UTF-16 class violation after complete expression matching', async () => {
     for (const [source, start, condition] of [
       ['<div class="card-list"><>{open && <p class="Bad_Name">text</p>}</></div>', 44, '(open)'],
-      ['---\r\nconst label="日本😀";\r\n---\r\n<div class="card-list"><><span class="Bad_Name">{label}</span></></div>', 69, undefined]
+      [
+        '---\r\nconst label="日本😀";\r\n---\r\n<div class="card-list"><><span class="Bad_Name">{label}</span></></div>',
+        69,
+        undefined
+      ]
     ] as const) {
       const result = await lintBothEntries(source, 'astro', config)
       assertEntryParity(source, result)
       assert.strictEqual(result.native.status, 'failed')
       assert.strictEqual(result.native.coverage.unresolved, 0)
-      assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]), [
-        ['INVALID_BASE_CLASS', 'violation', [start, start + 8]]
-      ])
+      assert.deepStrictEqual(
+        result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]),
+        [['INVALID_BASE_CLASS', 'violation', [start, start + 8]]]
+      )
       assert.deepStrictEqual(result.native.errors[0].path, ['card-list', 'Bad_Name'])
       assert.strictEqual(result.native.errors[0].condition, condition)
     }
@@ -1028,9 +1117,10 @@ describe('Astro Fragment source correspondence and ownership', () => {
       assert.strictEqual(result.native.status, 'failed')
       assert.strictEqual(result.native.coverage.elements, 2)
       assert.strictEqual(result.native.coverage.unresolved, 0)
-      assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]), [
-        ['MULTIPLE_ROOT_ELEMENTS', 'violation', [start, end]]
-      ])
+      assert.deepStrictEqual(
+        result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]),
+        [['MULTIPLE_ROOT_ELEMENTS', 'violation', [start, end]]]
+      )
       const selection = await lintBothEntries(source, 'astro', config, 'selection')
       assertEntryParity(source, selection)
       assert.strictEqual(selection.native.status, 'pass')
@@ -1046,16 +1136,30 @@ describe('Astro Fragment source correspondence and ownership', () => {
   })
   it('makes a static slot wrapper transparent without inventing an owner for orphan Elements', async () => {
     for (const [source, ranges] of [
-      ['<Card><Fragment slot="header"><h2 class="title"/><p class="lead"/></Fragment></Card>', [[41, 46], [59, 63]]],
-      ['<Card><h2 class="title"/><p class="lead"/></Card>', [[17, 22], [35, 39]]]
+      [
+        '<Card><Fragment slot="header"><h2 class="title"/><p class="lead"/></Fragment></Card>',
+        [
+          [41, 46],
+          [59, 63]
+        ]
+      ],
+      [
+        '<Card><h2 class="title"/><p class="lead"/></Card>',
+        [
+          [17, 22],
+          [35, 39]
+        ]
+      ]
     ] as const) {
       const result = await lintBothEntries(source, 'astro', config)
       assertEntryParity(source, result)
       assert.strictEqual(result.native.status, 'failed')
       assert.strictEqual(result.native.coverage.elements, 3)
       assert.strictEqual(result.native.coverage.unresolved, 0)
-      assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]),
-        ranges.map((range) => ['ELEMENT_WITHOUT_BLOCK_ANCESTOR', 'violation', range]))
+      assert.deepStrictEqual(
+        result.native.errors.map((issue) => [issue.code, issue.kind, issue.range]),
+        ranges.map((range) => ['ELEMENT_WITHOUT_BLOCK_ANCESTOR', 'violation', range])
+      )
     }
   })
   const children = '<div class="card-list"/><div class="other-list"/>'
@@ -1100,7 +1204,8 @@ describe('Astro Fragment source correspondence and ownership', () => {
   })
   for (const format of ['jsx', 'tsx'] as const)
     it(`keeps an unbound named Fragment a component in ${format}`, async () => {
-      const source = 'function Card(){return <Fragment><div className="card-list"/><div className="other-list"/></Fragment>}'
+      const source =
+        'function Card(){return <Fragment><div className="card-list"/><div className="other-list"/></Fragment>}'
       const result = await lintBothEntries(source, format, config)
       assertEntryParity(source, result)
       assert.strictEqual(result.native.status, 'pass')
@@ -1163,7 +1268,7 @@ describe('Vue classless whole bindings preserve effective class prefixes', () =>
     assert.deepStrictEqual(result.native.coverage, control.native.coverage)
   })
   for (const [attributes, unresolved] of [
-    ["v-bind=\"{ class: 'other-block' }\"", "v-bind=\"{ class: 'other-block' }\""],
+    ['v-bind="{ class: \'other-block\' }"', 'v-bind="{ class: \'other-block\' }"'],
     ['v-bind="{ ...open }"', 'v-bind="{ ...open }"']
   ])
     it(`keeps the class contribution unresolved for ${attributes}`, async () => {
@@ -1182,11 +1287,7 @@ describe('Vue classless whole bindings preserve effective class prefixes', () =>
 
 describe('Astro residual source evidence preserves class structure', () => {
   for (const [source, control, start] of [
-    [
-      '<div class="card-list">{<p class="body"/>}</div>',
-      '<div class="card-list">{(<p class="body"/>)}</div>',
-      34
-    ],
+    ['<div class="card-list">{<p class="body"/>}</div>', '<div class="card-list">{(<p class="body"/>)}</div>', 34],
     [
       '<div class="card-list"><>{<p class="body"/>}</></div>',
       '<div class="card-list"><>{(<p class="body"/>)}</></div>',
@@ -1212,9 +1313,10 @@ describe('Astro residual source evidence preserves class structure', () => {
       assert.strictEqual(negative.native.status, 'failed')
       assert.strictEqual(negative.native.coverage.elements, 2)
       assert.strictEqual(negative.native.coverage.unresolved, 0)
-      assert.deepStrictEqual(negative.native.errors.map((issue) => [issue.code, issue.range]), [
-        ['INVALID_BASE_CLASS', [start, start + 8]]
-      ])
+      assert.deepStrictEqual(
+        negative.native.errors.map((issue) => [issue.code, issue.range]),
+        [['INVALID_BASE_CLASS', [start, start + 8]]]
+      )
       assert.strictEqual(negative.native.metrics.astroConversions, 1)
       assert.strictEqual(negative.native.metrics.generatedParses, 1)
     })
@@ -1241,9 +1343,10 @@ describe('Astro residual source evidence preserves class structure', () => {
     assert.strictEqual(result.native.status, 'failed')
     assert.strictEqual(result.native.coverage.elements, 3)
     assert.strictEqual(result.native.coverage.unresolved, 0)
-    assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.range]), [
-      ['INVALID_BASE_CLASS', [69, 77]]
-    ])
+    assert.deepStrictEqual(
+      result.native.errors.map((issue) => [issue.code, issue.range]),
+      [['INVALID_BASE_CLASS', [69, 77]]]
+    )
     assert.strictEqual(result.native.metrics.astroConversions, 1)
     assert.strictEqual(result.native.metrics.generatedParses, 1)
 
@@ -1280,10 +1383,13 @@ describe('Astro residual source evidence preserves class structure', () => {
     assert.strictEqual(negative.native.status, 'failed')
     assert.strictEqual(negative.native.coverage.elements, 1)
     assert.strictEqual(negative.native.coverage.unresolved, 0)
-    assert.deepStrictEqual(negative.native.errors.map((issue) => [issue.code, issue.range]), [
-      ['INVALID_BASE_CLASS', [42, 50]],
-      ['ROOT_NOT_BLOCK', [42, 50]]
-    ])
+    assert.deepStrictEqual(
+      negative.native.errors.map((issue) => [issue.code, issue.range]),
+      [
+        ['INVALID_BASE_CLASS', [42, 50]],
+        ['ROOT_NOT_BLOCK', [42, 50]]
+      ]
+    )
     assert.strictEqual(negative.native.metrics.astroConversions, 1)
     assert.strictEqual(negative.native.metrics.generatedParses, 1)
   })

@@ -7,7 +7,10 @@ async function buildParserAssets(outputDirectory) {
   const directory = path.resolve(outputDirectory)
   fs.mkdirSync(path.join(directory, 'parsers'), { recursive: true })
   await esbuild.build({
-    stdin: { contents: 'module.exports = require("@astrojs/compiler/sync")', resolveDir: path.resolve(__dirname, '..') },
+    stdin: {
+      contents: 'module.exports = require("@astrojs/compiler/sync")',
+      resolveDir: path.resolve(__dirname, '..')
+    },
     bundle: true,
     format: 'cjs',
     platform: 'node',

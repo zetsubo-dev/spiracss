@@ -118,7 +118,10 @@ describe('representative Astro attribute and failure table', () => {
     }
   })
   it('keeps the public successful path at conversion1/generated parse1/source parse0', async () => {
-    const { native } = await lintBothEntries('---\nif (!ok) return Astro.redirect("/x")\n---\n<div class="card-list"/>', 'astro')
+    const { native } = await lintBothEntries(
+      '---\nif (!ok) return Astro.redirect("/x")\n---\n<div class="card-list"/>',
+      'astro'
+    )
     assert.strictEqual(native.status, 'pass')
     assert.strictEqual(native.metrics.astroConversions, 1)
     assert.strictEqual(native.metrics.generatedParses, 1)

@@ -474,8 +474,7 @@ function parseConvertedAstroSource(
       const name = open && child(open, 'name')
       const mappedName = name && nameOf(name) === 'Fragment' ? mapped(name.start) : undefined
       // Compiler-only names map to 0, where a real tag name cannot start before its '<'.
-      const synthetic =
-        open && mappedName !== undefined && (mappedName === mapped(open.start) || mappedName === 0)
+      const synthetic = open && mappedName !== undefined && (mappedName === mapped(open.start) || mappedName === 0)
       if (synthetic) syntheticFragments.add(node)
       if (synthetic && expressionTags.length) expressionTags.at(-1)!.push(open)
       const boundary =
@@ -741,7 +740,9 @@ function parseConvertedAstroSource(
     if (
       node.type === 'JSXExpressionContainer' &&
       expression?.type === 'JSXEmptyExpression' &&
-      [node, expression].some((item) => optionalMapped(item.start) === undefined || optionalMapped(item.end) === undefined)
+      [node, expression].some(
+        (item) => optionalMapped(item.start) === undefined || optionalMapped(item.end) === undefined
+      )
     )
       continue
     const fragmentOwner = parents.get(node)
@@ -792,8 +793,7 @@ function parseConvertedAstroSource(
       tags.set(node.start, info)
     }
     for (const [key, value] of Object.entries(node)) {
-      if (['loc', 'range', 'tokens', 'comments', 'extra'].includes(key) || /Comments$/.test(key))
-        continue
+      if (['loc', 'range', 'tokens', 'comments', 'extra'].includes(key) || /Comments$/.test(key)) continue
       if (Array.isArray(value)) nodes.push(...(value as unknown[]).filter(isAstNode))
       else if (isAstNode(value)) nodes.push(value)
     }
@@ -844,8 +844,7 @@ function parseConvertedAstroSource(
       node.range = [node.start, node.end]
     }
     for (const [key, value] of Object.entries(node)) {
-      if (['loc', 'range', 'tokens', 'comments', 'extra'].includes(key) || /Comments$/.test(key))
-        continue
+      if (['loc', 'range', 'tokens', 'comments', 'extra'].includes(key) || /Comments$/.test(key)) continue
       if (Array.isArray(value)) pending.push(...(value as unknown[]).filter(isAstNode))
       else if (isAstNode(value)) pending.push(value)
     }

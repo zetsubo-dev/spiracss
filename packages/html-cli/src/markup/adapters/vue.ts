@@ -527,7 +527,7 @@ export function adaptVueAst(
   if (!template) {
     const tags = ((suppliedFragment as SuppliedVue | undefined)?.children ?? [])
       .filter((node) => node.type === 'VElement')
-      .flatMap((node) => typeof node.name === 'string' ? [node.rawName ?? node.name] : [])
+      .flatMap((node) => (typeof node.name === 'string' ? [node.rawName ?? node.name] : []))
     if (
       program?.type === 'Program' &&
       'templateBody' in program &&
@@ -668,7 +668,9 @@ export function adaptVueAst(
   }
   const setupRanges = ((suppliedFragment as SuppliedVue | undefined)?.children ?? [])
     .filter(
-      (node) => node.type === 'VElement' && node.name === 'script' &&
+      (node) =>
+        node.type === 'VElement' &&
+        node.name === 'script' &&
         node.startTag?.attributes.some((attribute) => !attribute.directive && attribute.key?.name === 'setup')
     )
     .map((node) => node.range)

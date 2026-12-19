@@ -41,7 +41,10 @@ describe('Shared actionable markup diagnostics', () => {
     const result = await lintBothEntries(source, 'jsx')
     assertEntryParity(source, result)
     assert.strictEqual(result.native.status, 'failed')
-    assert.deepStrictEqual(result.native.errors.map((issue) => issue.code), ['MULTIPLE_ROOT_ELEMENTS'])
+    assert.deepStrictEqual(
+      result.native.errors.map((issue) => issue.code),
+      ['MULTIPLE_ROOT_ELEMENTS']
+    )
     const issue = result.native.errors[0]
     assert.deepStrictEqual(issue.repair, rootRepair)
     assert.strictEqual(result.host.messages[0].message, diagnosticMessage(issue))
@@ -57,12 +60,14 @@ describe('Shared actionable markup diagnostics', () => {
       assert.strictEqual(result.native.coverage.unresolved, 1)
       assert.deepStrictEqual(
         result.native.errors.map((issue) => [issue.code, issue.kind, issue.range, issue.reason]),
-        [[
-          'SOURCE_RELATION_UNRESOLVED',
-          'unresolved',
-          [28, 28],
-          'HTML recovery may affect local source relations: duplicate-attribute.'
-        ]]
+        [
+          [
+            'SOURCE_RELATION_UNRESOLVED',
+            'unresolved',
+            [28, 28],
+            'HTML recovery may affect local source relations: duplicate-attribute.'
+          ]
+        ]
       )
       const issue = result.native.errors[0]
       assert.deepStrictEqual(issue.repair, duplicateRepair)
@@ -84,7 +89,10 @@ describe('Shared actionable markup diagnostics', () => {
       }
     })
     assert.strictEqual(result.status, 'blocked')
-    assert.deepStrictEqual(result.errors.map((issue) => [issue.code, issue.range]), [['PARSE_ERROR', [5, 5]]])
+    assert.deepStrictEqual(
+      result.errors.map((issue) => [issue.code, issue.range]),
+      [['PARSE_ERROR', [5, 5]]]
+    )
     assert.strictEqual(result.errors[0].position?.endOffset, 5)
   })
 
@@ -103,7 +111,10 @@ describe('Shared actionable markup diagnostics', () => {
       }
     })
     assert.strictEqual(result.status, 'blocked')
-    assert.deepStrictEqual(result.errors.map((issue) => issue.code), ['PARSE_ERROR'])
+    assert.deepStrictEqual(
+      result.errors.map((issue) => issue.code),
+      ['PARSE_ERROR']
+    )
     const json = JSON.parse(JSON.stringify(result.errors[0]))
     assert.ok(!('range' in json) && !('position' in json))
   })
@@ -116,7 +127,10 @@ describe('Shared actionable markup diagnostics', () => {
     const result = await lintBothEntries(source, 'vue')
     assert.strictEqual(source.length, 226)
     assert.strictEqual(result.native.status, 'blocked')
-    assert.deepStrictEqual(result.native.errors.map((issue) => [issue.code, issue.range]), [['PARSE_ERROR', [200, 200]]])
+    assert.deepStrictEqual(
+      result.native.errors.map((issue) => [issue.code, issue.range]),
+      [['PARSE_ERROR', [200, 200]]]
+    )
     assertEntryParity(source, result)
   })
 })

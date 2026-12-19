@@ -102,7 +102,10 @@ export function parseHtmlSource(source: string, _mode: HtmlLintMode, config: Mar
       })
       if (attribute.name === 'class')
         tokens = unmappedValue
-          ? attribute.value.split(/[\t\n\f\r ]+/).filter(Boolean).map((value) => ({ value, range }))
+          ? attribute.value
+              .split(/[\t\n\f\r ]+/)
+              .filter(Boolean)
+              .map((value) => ({ value, range }))
           : htmlClassTokens(source.slice(...valueRange), valueRange[0])
     }
     const childNodes = node.tagName === 'template' && 'content' in node ? node.content.childNodes : node.childNodes

@@ -72,7 +72,9 @@ describe('source HTML recovery contract', () => {
       const result = await native(source)
       assert.strictEqual(result.status, 'failed', source)
       assert.strictEqual(result.metrics.markupParses, 1)
-      const issues = result.errors.filter((issue) => issue.code === 'SOURCE_RELATION_UNRESOLVED' && issue.reason === reason)
+      const issues = result.errors.filter(
+        (issue) => issue.code === 'SOURCE_RELATION_UNRESOLVED' && issue.reason === reason
+      )
       assert.ok(issues.length > 0, source)
       for (const issue of issues)
         assert.deepStrictEqual(issue.repair, {

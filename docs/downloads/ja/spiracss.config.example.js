@@ -8,10 +8,11 @@
 // - stylelint:   @spiracss/stylelint-plugin の各ルールに渡すオプション
 // - htmlFormat: HTML プレースホルダ付与の出力属性
 // - htmlLint:    HTML 構造 lint の設定
+// - jsx: JSX のクラス属性の解釈（既定は `default`）
 // - jsxClassBindings: JSX class バインディングの解析ルール
 // - generator:   VS Code 拡張など HTML → SCSS 生成ツール用のオプション
 
-/** @type {{ aliasRoots: Record<string, string[]>; selectorPolicy: any; stylelint: any; htmlFormat: any; htmlLint: any; jsxClassBindings: any; generator: any }} */
+/** @type {{ aliasRoots: Record<string, string[]>; selectorPolicy: any; stylelint: any; htmlFormat: any; htmlLint: any; jsx: { dialect: 'default' | 'solid' }; jsxClassBindings: any; generator: any }} */
 const config = {
   // コメントリンクや stylelint の @rel 検証で使うエイリアス定義（プロジェクトルートからの相対パス推奨 / 絶対パスはプロジェクト内のみ）
   aliasRoots: {
@@ -212,6 +213,10 @@ const config = {
     // 組み込みの基本リスト。必要に応じてプロジェクト固有のタグを追加します。
     classlessTagAllowlist: ['picture', 'source', 'img', 'track', 'map', 'area', 'br', 'wbr']
   },
+
+  // Solid 2 を使うパッケージでは 'solid' を指定します（0.7.0 以降）。
+  // どちらの設定でも、子として渡した関数内の JSX とインポートした Solid の制御部品を検査します。
+  jsx: { dialect: 'default' },
 
   // JSX class/className の解析ルール（HTML CLI / VS Code）
   jsxClassBindings: {

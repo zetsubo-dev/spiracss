@@ -1,16 +1,20 @@
-# SpiraCSS AI agent guide v0.6.1
+# SpiraCSS AI agent guide v0.7.0
 
 SpiraCSS tools check whether class names and SCSS selectors follow the SpiraCSS structure. Your job is to fix what the diagnostics report. For a normal lint fix, read this guide and the diagnostic output. Do not load the full reference.
 
-Compatibility: `@spiracss/stylelint-plugin` v0.6.1 and `@spiracss/html-cli` v0.6.1. Both require Node.js `>=24.24.0 <25`. The Stylelint plugin supports Stylelint 17 and 18.
+Compatibility: `@spiracss/stylelint-plugin` v0.7.0 and `@spiracss/html-cli` v0.7.0. Both require Node.js `>=24.24.0 <25`. The Stylelint plugin supports Stylelint 17 and 18.
 
 ## Prepare before you edit
 
 1. Find the lint commands the project already uses. Look in `package.json` scripts, the Stylelint config, and CI or Git hook config. SpiraCSS checks can run through Stylelint, `spiracss-html-lint`, or the ESLint `markup` rule.
 2. If the project defines no command, run the locally installed binary through the project's package manager, for example `pnpm exec stylelint "src/**/*.scss"`. `npx`, `pnpm dlx`, and `yarn dlx` can download packages. Do not use them, and do not install or upgrade packages without approval.
-3. Check the installed version of each SpiraCSS package that the project's commands use, for example in `node_modules/@spiracss/stylelint-plugin/package.json`. This guide describes 0.6.1. If the installed version differs, check the documentation for that version before you apply guidance that depends on the version.
+3. Check the installed version of each SpiraCSS package that the project's commands use, for example in `node_modules/@spiracss/stylelint-plugin/package.json`. This guide describes 0.7.0. If the installed version differs, check the documentation for that version before you apply guidance that depends on the version.
 4. Find the SpiraCSS settings each tool uses. The HTML CLI reads `spiracss.config.js` from the current directory, so run it from the directory that contains that file. Stylelint gets SpiraCSS settings from the Stylelint config, through `createRules()` with an object, `createRulesAsync()` with a path, or rule options written directly. Run Stylelint from the project root, because path checks such as `@rel` resolve from the current directory. To see the rule options that Stylelint applies to a file, run `stylelint --print-config <file>` through the same package manager.
 5. If a tool's required SpiraCSS settings are unavailable, stop validation with that tool and report the missing settings. `createRules()` and `createRulesAsync()` throw an error without `aliasRoots`. The HTML CLI returns `CONFIG_MISSING` when it finds no `spiracss.config.js`. Use `--allow-provisional` only when the user accepts default settings, and report every such result as provisional.
+
+## JSX and Solid 2
+
+Check the package's `jsx.dialect` before changing class syntax. Solid 2 needs `'solid'` and uses `class` only. A later object key can remove a class set earlier in an array. Keep unresolved forwarded classes visible. Check Solid fallbacks and JSX in function children. Remaining local JSX, including unused declarations and values added with `push`, belongs to the calling parent. Inline JSX or use a single-use `const` to place it inside a returned wrapper. Keep unrelated helpers outside the callback. Check predicate-only JSX and other props such as `icon` separately. Include the declaration when selecting a child or fallback that uses a local `const`. A portal needs its own Block.
 
 ## Fix from the diagnostic
 
@@ -25,7 +29,7 @@ Compatibility: `@spiracss/stylelint-plugin` v0.6.1 and `@spiracss/html-cli` v0.6
 
 - Do not change `spiracss.config.js`, rule options, severities, or ignore lists to remove an error, unless the user asks for that change.
 - Do not delete, rename, or add classes, attributes, or dynamic bindings only to reach zero errors.
-- The `Auto-fix:` text in a Stylelint message describes a repair. The tool does not apply it. In 0.6.1, `stylelint --fix` does not fix any SpiraCSS rule. Make the change yourself and rerun lint.
+- The `Auto-fix:` text in a Stylelint message describes a repair. The tool does not apply it. In 0.7.0, `stylelint --fix` does not fix any SpiraCSS rule. Make the change yourself and rerun lint.
 - If `repair.missingInformation` is present, resolve it from project evidence, such as the config, the surrounding source, and the project's requirements. Ask the user only when the intended role or runtime behavior is still unknown. For `SOURCE_RELATION_UNRESOLVED` and `DYNAMIC_CLASS_UNRESOLVED`, supply the missing static evidence or ask for the intent. For `MULTIPLE_ROOT_ELEMENTS`, keep the intended root, or use selection mode for input that holds several components on purpose.
 - Only a pass is a pass. Report every unresolved, skipped, ignored, provisional, blocked, or downgraded result. `--ignore-structure-errors` does not make blocked input valid.
 - A diagnostic without `range` or `position` is a file-level report. Do not invent a location for it.

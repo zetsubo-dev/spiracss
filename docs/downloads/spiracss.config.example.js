@@ -8,10 +8,11 @@
 // - stylelint:   options passed to the Stylelint plugin rules
 // - htmlFormat: output attribute for HTML placeholders
 // - htmlLint:    HTML structure lint rules
+// - jsx: JSX class semantics (defaults to `default`)
 // - jsxClassBindings: JSX class binding parsing rules
 // - generator:  options for HTML-to-SCSS generators (VS Code extension, CLI)
 
-/** @type {{ aliasRoots: Record<string, string[]>; selectorPolicy: any; stylelint: any; htmlFormat: any; htmlLint: any; jsxClassBindings: any; generator: any }} */
+/** @type {{ aliasRoots: Record<string, string[]>; selectorPolicy: any; stylelint: any; htmlFormat: any; htmlLint: any; jsx: { dialect: 'default' | 'solid' }; jsxClassBindings: any; generator: any }} */
 const config = {
   // Alias definitions used by Comment Links and Stylelint @rel validation (relative paths from project root recommended / absolute paths allowed only within the project)
   aliasRoots: {
@@ -212,6 +213,10 @@ const config = {
     // Built-in baseline; append project-specific classless tags when needed.
     classlessTagAllowlist: ['picture', 'source', 'img', 'track', 'map', 'area', 'br', 'wbr']
   },
+
+  // Set this to 'solid' in a Solid 2 package (0.7.0 or later).
+  // Both dialects check function children and imported Solid controls.
+  jsx: { dialect: 'default' },
 
   // JSX class/className parsing rules (HTML CLI / VS Code)
   jsxClassBindings: {

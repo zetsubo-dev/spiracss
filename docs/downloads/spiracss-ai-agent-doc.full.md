@@ -1,4 +1,4 @@
-# SpiraCSS AI Agent Full Reference v0.6.1
+# SpiraCSS AI Agent Full Reference v0.7.0
 
 This is the optional full reference. Start with the [AI agent guide](https://spiracss.jp/downloads/spiracss-ai-agent-doc.md) and load this file only when the current diagnostic and focused rule pages are insufficient.
 The project config and current tool output remain authoritative. If they conflict with this reference, follow the tool output, re-check the config, and report the mismatch.
@@ -11,10 +11,10 @@ The project config and current tool output remain authoritative. If they conflic
 
 Defaults are only an explicit fallback for HTML tools when config is missing. Stylelint requires a config (path or object) with aliasRoots; if missing, stop and report. If you use a path, spiracss.config.js must be readable. Do not use defaults for final decisions if config exists.
 
-Version compatibility: @spiracss/stylelint-plugin v0.6.1, @spiracss/html-cli v0.6.1.
+Version compatibility: @spiracss/stylelint-plugin v0.7.0, @spiracss/html-cli v0.7.0.
 If actual tool versions differ or cannot be confirmed, stop and ask before applying rules from this document.
 
-Version 0.6.1 requires Node.js `>=24.24.0 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
+Version 0.7.0 requires Node.js `>=24.24.0 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
 
 ## 1. Design Overview (minimum)
 
@@ -84,6 +84,8 @@ If config is missing, Stylelint-based fixes are blocked (createRules errors). HT
 - placement.elementDepth defaults to class.elementDepth when missing.
 
 ### 3.2 HTML tools (html-lint / html-to-scss / html-format)
+
+For Solid 2 use `jsx: { dialect: 'solid' }`. The default is `'default'`. See section 12 for evaluation and placement rules.
 
 - All HTML tools load spiracss.config.js from the current working directory.
 - Run tools from the directory that contains spiracss.config.js.
@@ -445,7 +447,35 @@ Filename case checks (childMismatch):
 ## 12. Tooling Constraints
 
 HTML CLI:
-- SCSS generation extracts static class names from JSX class/className (string literals, template literal static parts, member access like styles.foo). When `jsxClassBindings.memberAccessAllowlist` is set, only the listed base identifiers are treated as class sources (empty array disables member access extraction), and chained access (e.g. `styles.layout.hero`) is treated as dynamic. Dynamic expressions are dropped.
+### Solid 2 and JSX in 0.7.0
+
+Set the dialect in the Solid package's `spiracss.config.js`. The default dialect keeps scalar JSX classes. Run the CLI in that package, pass the same resolved options to ESLint and open the package as a VS Code workspace folder.
+
+```js
+export default { jsx: { dialect: 'solid' } }
+```
+
+```tsx
+<div class={['card-box', { 'u-hidden': hidden() }]}>
+  <Show when={ready()} fallback={<p class="empty" />}>
+    <p class="body" />
+  </Show>
+</div>
+```
+
+With `u-` allowed as an external prefix, both `.empty` and `.body` belong to `.card-box`. Solid uses only `class`. Nested arrays assign whole keys in order, including numbers. A later `{ 'card-box': false }` removes that key. An unknown key or an external value such as `props.class` can change the result. Lint reports `DYNAMIC_CLASS_UNRESOLVED` and continues checking descendants. Generation stops by default. `--ignore-structure-errors` allows partial output without a passing result.
+
+- In both dialects, a function child or `children` callback renders its return expression at the child position. The checker attaches remaining local JSX to the calling parent once, including `xs.forEach(x => rows.push(<li class="item" />))` and even an unused `const unused = <div class="n-box" />`. Move unrelated helpers outside the callback.
+- With `let e = <div class="sub-box" />` and `return <div class="wrapper">{e}</div>`, the checker places `.sub-box` under the calling parent. To place it inside `.wrapper`, write the JSX there or use a single-use `const` if the value never changes.
+- Declare a JSX `const` on its own and use it once as a child to link it at that position. This works across nested callbacks and from module scope in the same file. Solid control fallbacks and the first argument to React DOM `createPortal` count as child uses. Predicate-only references, property reads like `rows.length`, and other component returns do not count. Reusing a bare Element in multiple conditional children can report `SOURCE_RELATION_UNRESOLVED`. Inline it at each use or give it its own Block.
+- JSX used only in a test, passed to other props such as `icon`, or passed after the first argument of `createPortal` is checked separately. A `Switch` with more than 256 branch states reports `SOURCE_RELATION_UNRESOLVED`.
+- Solid controls (`For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration`, `Hydration`) add no DOM level. A fallback is an alternative branch. Value imports from `solid-js` or `@solidjs/web` work in either dialect, including aliases and namespaces. Only the Solid dialect recognizes unbound control names. Local bindings take precedence.
+- Solid `Portal`, React DOM `createPortal` and Vue `Teleport` start independent trees. Give moved content its own Block. An Element without a known Block or a possibly disabled Teleport produces `SOURCE_RELATION_UNRESOLVED`. Solid `Dynamic` uses a static tag when available. An unknown tag needs a class to establish ownership.
+- Only proven zero-argument accessor reads, such as a local Solid signal or memo, share a condition. A value like `data-state={state()}` remains unresolved. Use explicit alternatives such as `data-state={open() ? 'open' : 'closed'}`.
+
+For JSX/TSX files, the formatter reparses the result and accepts only added class attributes. If the tree changes otherwise, it warns and leaves the source untouched. You can select adjacent siblings together. Standard input defaults to HTML. Use `--format jsx` or `--format tsx` for JSX input. The Solid dialect inserts `class`.
+
+- Only legacy text extraction may drop dynamic expressions. Formal source analysis reports unresolved native class values. `jsxClassBindings.memberAccessAllowlist` limits static member extraction to the configured identifiers.
 - Placeholder insertion skips JSX bindings that include dynamic expressions (conditions, props, interpolations).
 - Template syntax (EJS/Nunjucks/Astro/etc) is skipped for formatting to avoid breaking markup.
 

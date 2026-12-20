@@ -6,6 +6,7 @@ import {
   type FileNameCase,
   type GeneratorOptions,
   type HtmlLintOptions,
+  type JsxConfig,
   type JsxClassBindingsConfig,
   type NamingOptions,
   type SelectorPolicy,
@@ -197,6 +198,16 @@ const assertHtmlLint = (value: unknown): HtmlLintOptions | undefined => {
   }
 }
 
+export function assertJsx(value: unknown): JsxConfig | undefined {
+  const jsx = assertRecord(value, 'jsx')
+  if (!jsx) return undefined
+  assertKnownKeys(jsx, ['dialect'], 'jsx')
+  const dialect = jsx.dialect
+  if (dialect !== undefined && dialect !== 'default' && dialect !== 'solid')
+    throw new Error("jsx.dialect must be 'default' or 'solid'.")
+  return { dialect: dialect ?? 'default' }
+}
+
 const assertJsxClassBindings = (value: unknown): JsxClassBindingsConfig | undefined => {
   const bindings = assertRecord(value, 'jsxClassBindings')
   if (!bindings) return undefined
@@ -346,6 +357,7 @@ export function resolveProjectOptions(config?: SpiracssConfig): ResolvedProjectO
     childFileCase,
     selectorPolicy,
     external,
+    jsx: assertJsx(config?.jsx),
     jsxClassBindings,
     htmlLint,
     namingSource,

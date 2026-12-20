@@ -2,6 +2,8 @@
  *  spiracss-html-format: add placeholder classes to HTML
  * ========================================================= */
 
+import { parse } from '@babel/parser'
+import { sourceFormat } from './markup/format'
 import { type Cheerio, type CheerioAPI, load } from 'cheerio'
 import type { Element } from 'domhandler'
 import { existsSync, promises as fsp } from 'fs'
@@ -111,6 +113,7 @@ type HtmlFormatOptions = {
   naming: NamingOptions
   classAttribute: ClassAttribute
   namingSource: string
+  solid: boolean
   jsxClassBindings?: JsxClassBindingsConfig
 }
 
@@ -123,6 +126,7 @@ async function loadHtmlFormatOptionsFromConfig(baseDir: string): Promise<HtmlFor
     naming: options.naming,
     classAttribute: options.htmlFormat.classAttribute,
     namingSource: options.namingSource,
+    solid: options.jsx?.dialect === 'solid',
     jsxClassBindings: options.jsxClassBindings
   }
 }
@@ -332,6 +336,7 @@ export type InsertPlaceholdersResult = {
 }
 
 export type InsertPlaceholdersOptions = {
+  format?: 'jsx' | 'tsx'
   jsxClassBindings?: JsxClassBindingsConfig
 }
 
@@ -359,6 +364,76 @@ export function insertPlaceholdersWithInfo(
   naming: NamingOptions,
   classAttribute: ClassAttribute = 'class',
   options: InsertPlaceholdersOptions = {}
+): InsertPlaceholdersResult {
+  const result = insertHtmlPlaceholders(html, naming, classAttribute, options)
+  if (!options.format || result.html === html) return result
+  if (onlyAddedClasses(html, result.html, options.format, classAttribute, result.changeCount)) return result
+  return { html, changeCount: 0, hasTemplateSyntax: true }
+}
+
+// Compare the complete syntax trees, retaining comments, text, attributes and tag case.
+// Only a new literal placeholder on a previously classless native tag is allowed.
+function onlyAddedClasses(
+  before: string,
+  after: string,
+  format: 'jsx' | 'tsx',
+  attribute: ClassAttribute,
+  count: number
+) {
+  let added = 0
+  function equal(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => equal(v, b[i]))
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+    const left = a as Record<string, unknown>,
+      right = b as Record<string, unknown>
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      if (['start', 'end', 'loc', 'extra'].includes(key)) continue
+      if (
+        key === 'attributes' &&
+        left.type === 'JSXOpeningElement' &&
+        Array.isArray(left.attributes) &&
+        Array.isArray(right.attributes) &&
+        right.attributes.length === left.attributes.length + 1
+      ) {
+        const extra = right.attributes.at(-1)
+        const tag = left.name as { type: string; name: string }
+        if (
+          tag.type !== 'JSXIdentifier' ||
+          !/^[a-z]/.test(tag.name) ||
+          extra?.type !== 'JSXAttribute' ||
+          extra.name.name !== attribute ||
+          extra.value?.type !== 'StringLiteral' ||
+          left.attributes.some((a) => a.type === 'JSXSpreadAttribute' || ['class', 'className'].includes(a.name.name))
+        )
+          return false
+        if (!equal(left.attributes, right.attributes.slice(0, -1))) return false
+        added++
+      } else if (!equal(left[key], right[key])) return false
+    }
+    return true
+  }
+  const ast = (text: string) =>
+    parse(text, { sourceType: 'unambiguous', plugins: format === 'jsx' ? ['jsx'] : ['jsx', 'typescript'] })
+  try {
+    let original
+    try {
+      original = ast(before)
+    } catch (error) {
+      if ((error as { reasonCode?: string }).reasonCode !== 'UnwrappedAdjacentJSXElements') return false
+      original = ast(`<>${before}</>`)
+      after = `<>${after}</>`
+    }
+    return equal(original, ast(after)) && added === count
+  } catch {
+    return false
+  }
+}
+function insertHtmlPlaceholders(
+  html: string,
+  naming: NamingOptions,
+  classAttribute: ClassAttribute,
+  options: InsertPlaceholdersOptions
 ): InsertPlaceholdersResult {
   const jsxProcessed = replaceJsxClassBindings(html, {
     markUnsupportedOnEmpty: true,
@@ -429,12 +504,16 @@ export function insertPlaceholdersWithInfo(
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   let file = ''
+  let explicit: string | undefined
   let useStdin = false
   let outputPath = ''
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--stdin') {
       useStdin = true
+    } else if (args[i] === '--format') {
+      explicit = args[++i]
+      if (!['jsx', 'tsx', 'html'].includes(explicit)) throw new Error('Expected --format html, jsx or tsx.')
     } else if (args[i] === '--output' || args[i] === '-o') {
       outputPath = args[++i] ?? ''
     } else if (args[i] === '--help' || args[i] === '-h') {
@@ -454,7 +533,8 @@ Placeholder names change based on blockCase / elementCase in spiracss.config.js 
 Output attribute follows htmlFormat.classAttribute in spiracss.config.js (class | className).
 
 Options:
-  --stdin           Read HTML from stdin
+  --stdin           Read markup from stdin
+  --format FORMAT   html, jsx or tsx (default: file extension or html)
   -o, --output PATH Output file path (stdout if omitted)
   -h, --help        Show this help
 
@@ -497,7 +577,8 @@ Examples:
     process.exit(1)
   }
 
-  const { naming, classAttribute, namingSource, jsxClassBindings } = await loadHtmlFormatOptionsFromConfig(rootDir)
+  const { naming, classAttribute, namingSource, jsxClassBindings, solid } =
+    await loadHtmlFormatOptionsFromConfig(rootDir)
   warnInvalidCustomPatterns(
     naming,
     (message) => {
@@ -505,7 +586,12 @@ Examples:
     },
     namingSource
   )
-  const result = insertPlaceholdersWithInfo(html, naming, classAttribute, { jsxClassBindings })
+  const input = sourceFormat(file, explicit)
+  const format = input === 'tsx' || input === 'jsx' ? input : undefined
+  const result = insertPlaceholdersWithInfo(html, naming, solid && format ? 'class' : classAttribute, {
+    jsxClassBindings,
+    format
+  })
 
   if (result.errorCode) {
     console.error(
@@ -518,8 +604,10 @@ Examples:
   // If template syntax is detected, warn and skip writing files
   if (result.hasTemplateSyntax) {
     console.error(
-      'Warning: Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so processing was skipped.\n' +
-        'Use this only with static HTML fragments.'
+      format
+        ? 'Warning: Skipped placeholder insertion because the JSX syntax tree could not be preserved.'
+        : 'Warning: Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so processing was skipped.\n' +
+            'Use this only with static HTML fragments.'
     )
     // Only output original HTML for stdout (to keep pipelines working)
     // For file output, do not write to avoid updating mtime

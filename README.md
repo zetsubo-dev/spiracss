@@ -20,6 +20,10 @@ Not a better ruleset — a fundamentally different approach.
 - **Designed to hold** — Not conventions to memorize. An architecture that stays intact.
 - **AI-agent ready** — Error messages designed for AI agents. Supports AI-driven fixes.
 
+## Solid 2
+
+With SpiraCSS 0.7.0, set `jsx: { dialect: 'solid' }` in the Solid package's `spiracss.config.js`. The [HTML CLI](packages/html-cli/README.md), ESLint rule and VS Code generator share the same JSX analysis. Other JSX projects keep the default dialect. Both dialects check JSX in function children, including local arrays built with `push`. Even unused JSX in a callback is checked at the calling parent. Move unrelated helpers outside the callback. React DOM portals and Vue Teleport content need their own Block.
+
 ## Companion Tool
 
 [PixelPerfect CSS Diff](https://chromewebstore.google.com/detail/pixelperfect-css-diff/nmidjkccpfpdgnimghefhbgjgeoilldg) is a Chrome extension by the creator of SpiraCSS for visual QA: overlay a reference image, align with guides, capture browser-side CSS changes, and copy the diff as AI-ready fix instructions.
@@ -44,7 +48,7 @@ Beta
 
 ## Monorepo Development
 
-- Version 0.6.1 requires Node.js >= 24.24.0 and < 25.
+- Version 0.7.0 requires Node.js >= 24.24.0 and < 25.
 - Node.js: 24.24.0 (Node.js 24 LTS; `.node-version`)
 - Package manager: `pnpm` (`pnpm-workspace.yaml`)
 - Install workspace dependencies from the repo root: `pnpm install`

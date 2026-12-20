@@ -36,6 +36,7 @@
   "(root)": "(root)",
   "Check the notification for the first issue and the output panel for full details.": "Check the notification for the first issue and the output panel for full details.",
   "(and {0} more)": "(and {0} more)",
+  "Skipped placeholder insertion because the JSX syntax tree could not be preserved.": "Skipped placeholder insertion because the JSX syntax tree could not be preserved.",
   "Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so placeholder insertion was skipped. Use only static HTML fragments.": "Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so placeholder insertion was skipped. Use only static HTML fragments.",
   "No placeholders to insert.": "No placeholders to insert.",
   "SpiraCSS placeholders inserted.": "SpiraCSS placeholders inserted."

@@ -4,6 +4,7 @@ import type {
   HtmlLintMode,
   HtmlLintOptions,
   HtmlTargetPath,
+  JsxConfig,
   JsxClassBindingsConfig,
   NamingOptions,
   SelectorPolicy
@@ -15,6 +16,7 @@ export type MarkupConfig = {
   naming?: NamingOptions
   selectorPolicy?: SelectorPolicy
   external?: ExternalOptions
+  jsx?: JsxConfig
   jsxClassBindings?: JsxClassBindingsConfig
   htmlLint?: HtmlLintOptions
 }
@@ -24,6 +26,7 @@ export type ClassAlternative = {
   tokens: ClassToken[]
   guard: Guard
   unresolved?: SourceRange
+  jsxList?: 'default' | 'solid'
   correlationUnknown?: boolean
   ownerUnknown?: boolean
 }
@@ -50,6 +53,7 @@ export type MarkupAttribute = {
   winnerUnknown?: boolean
 }
 export type MarkupElement = {
+  portal?: boolean
   detached?: boolean
   tag: string
   range: SourceRange

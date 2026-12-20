@@ -2,6 +2,13 @@ import type { SourceIndex, SourceRange } from './source'
 import { isStaticClassMemberBase } from '../jsx-class-bindings'
 import type { AttributeAlternative, ClassAlternative, ClassToken, Guard } from './types'
 
+export const expressionWrappers = new Set([
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'ParenthesizedExpression',
+  'TSNonNullExpression'
+])
+
 /** The small syntax surface shared by Babel and supplied ESTree expression nodes. */
 export type ExpressionNode = {
   type: string
@@ -76,6 +83,7 @@ export type ExpressionContext = {
   helpers: ReadonlySet<string>
   members: readonly string[] | undefined
   unstableNames?: ReadonlySet<string>
+  accessorKey?: (node: ExpressionNode) => string | undefined
   bindingKey?: (name: string) => string
   isUnstableBinding?: (name: string) => boolean
   isUnbound?: (name: string) => boolean
@@ -118,11 +126,20 @@ export function combineClasses(
 }
 
 const empty = (): ClassAlternative[] => [{ tokens: [], guard: {} }]
+function numericLiteral(node?: ExpressionNode) {
+  if (typeof node?.value === 'number') return node.value
+  if (node?.type === 'UnaryExpression' && typeof node.argument?.value === 'number') {
+    if (node.operator === '-') return -node.argument.value
+    if (node.operator === '+') return node.argument.value
+  }
+}
 const truth = (node: ExpressionNode | undefined, context: ExpressionContext): boolean | undefined => {
   if (!node) return undefined
   if (node.type === 'Identifier' && node.name === 'undefined' && context.isUnbound?.('undefined')) return false
   if (['BooleanLiteral', 'StringLiteral', 'NumericLiteral', 'NullLiteral', 'Literal'].includes(node.type))
     return Boolean(node.value)
+  const numeric = numericLiteral(node)
+  if (numeric !== undefined) return Boolean(numeric)
   if (node.type === 'UnaryExpression' && node.operator === '!') {
     const value = truth(node.argument, context)
     return value === undefined ? undefined : !value
@@ -192,6 +209,8 @@ function guardFor(
     const inner = guardFor(node.argument, context)
     return { ...inner, inverted: !inner.inverted }
   }
+  const accessor = context.accessorKey?.(node)
+  if (accessor) return { key: accessor, inverted: false, unknown: false }
   const range = expressionRange(node, context)
   const text = context.index.source.slice(...range)
   const stable =
@@ -257,6 +276,29 @@ export function conditionBranches(
   }))
 }
 
+// Conditional and logical expressions can select the same operand under many
+// guards. Evaluate each reachable operand once, then apply its guards in order.
+export function evaluateBranches<T extends { guard?: Guard }>(
+  node: ExpressionNode,
+  context: ExpressionContext,
+  evaluate: (value: ExpressionNode | undefined) => T[]
+): T[] | undefined {
+  const conditional = node.type === 'ConditionalExpression'
+  const logical = node.type === 'LogicalExpression' && ['&&', '||'].includes(node.operator ?? '')
+  const test = conditional ? node.test : logical ? node.left : undefined
+  if (!test) return
+  const yes = conditional ? node.consequent : node.operator === '&&' ? node.right : node.left
+  const no = conditional ? node.alternate : node.operator === '&&' ? node.left : node.right
+  let truthy: T[] | undefined, falsy: T[] | undefined
+  return conditionBranches(test, context).flatMap((branch) => {
+    const values = branch.when ? (truthy ??= evaluate(yes)) : (falsy ??= evaluate(no))
+    return values.flatMap((value) => {
+      const guard = combineGuards(branch.guard, value.guard ?? {})
+      return guard ? [{ ...value, guard }] : []
+    })
+  })
+}
+
 /** Scalar attribute values are not class lists: preserve their complete values. */
 export function evaluateAttributeExpression(
   node: ExpressionNode | undefined,
@@ -281,26 +323,9 @@ export function evaluateAttributeExpression(
     return [
       { value: node.quasis[0].value.cooked ?? node.quasis[0].value.raw, range: [range[0] + 1, range[1] - 1], guard: {} }
     ]
-  if (['TSAsExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(node.type))
-    return evaluateAttributeExpression(node.expression, context, depth + 1)
-  if (node.type === 'ConditionalExpression' && node.test)
-    return conditionBranches(node.test, context).flatMap((branch) =>
-      evaluateAttributeExpression(branch.when ? node.consequent : node.alternate, context, depth + 1).flatMap(
-        (value) => {
-          const guard = combineGuards(branch.guard, value.guard)
-          return guard ? [{ ...value, guard }] : []
-        }
-      )
-    )
-  if (node.type === 'LogicalExpression' && node.left && ['&&', '||'].includes(node.operator ?? ''))
-    return conditionBranches(node.left, context).flatMap((branch) => {
-      const selected =
-        node.operator === '&&' ? (branch.when ? node.right : node.left) : branch.when ? node.left : node.right
-      return evaluateAttributeExpression(selected, context, depth + 1).flatMap((value) => {
-        const guard = combineGuards(branch.guard, value.guard)
-        return guard ? [{ ...value, guard }] : []
-      })
-    })
+  if (expressionWrappers.has(node.type)) return evaluateAttributeExpression(node.expression, context, depth + 1)
+  const branches = evaluateBranches(node, context, (value) => evaluateAttributeExpression(value, context, depth + 1))
+  if (branches) return branches
   if (node.type === 'Identifier' && node.name === 'undefined' && context.isUnbound?.('undefined'))
     return [{ range, guard: {} }]
   return unknown()
@@ -335,7 +360,7 @@ export function composeClassAlternatives(
 export function evaluateClassExpression(
   node: ExpressionNode | undefined,
   context: ExpressionContext,
-  semantics: 'scalar' | 'list' = 'scalar',
+  semantics: 'scalar' | 'list' | 'solid' | 'jsx' = 'scalar',
   depth = 0,
   prefix?: string
 ): ClassAlternative[] {
@@ -417,8 +442,7 @@ export function evaluateClassExpression(
     (node.type === 'Literal' && (node.value === null || typeof node.value === 'boolean'))
   )
     return empty()
-  if (node.type === 'ParenthesizedExpression' || node.type === 'TSAsExpression' || node.type === 'TSNonNullExpression')
-    return evaluate(node.expression)
+  if (expressionWrappers.has(node.type)) return evaluate(node.expression)
   if (node.type === 'ConditionalExpression' && node.test) {
     const known = truth(node.test, context)
     if (known !== undefined) return evaluate(known ? node.consequent : node.alternate)
@@ -433,7 +457,9 @@ export function evaluateClassExpression(
       return node.operator === '&&'
         ? known
           ? evaluate(node.right)
-          : empty()
+          : semantics === 'solid' && numericLiteral(node.left) === 0
+            ? evaluate(node.left)
+            : empty()
         : known
           ? evaluate(node.left)
           : evaluate(node.right)
@@ -483,6 +509,14 @@ export function evaluateClassExpression(
         ),
       empty()
     )
+  }
+  if (semantics === 'jsx' && (node.type === 'ObjectExpression' || node.type === 'ArrayExpression'))
+    return [{ tokens: [], guard: {}, unresolved: range, jsxList: 'default' }]
+  if (semantics === 'solid') {
+    const number = numericLiteral(node)
+    if (number !== undefined) return [{ tokens: [{ value: String(number), range }], guard: {} }]
+    if (node.type === 'ArrayExpression' || node.type === 'ObjectExpression')
+      return solidList(node, context, depth).map((value) => ({ ...value, jsxList: 'solid' }))
   }
   if (semantics === 'list' && node.type === 'ArrayExpression') {
     const prune = (node.elements ?? []).every((item) => transparent(item))
@@ -538,4 +572,173 @@ export function evaluateClassExpression(
     return result
   }
   return unknown()
+}
+
+// Solid assigns whole keys into one object, then enumerates enabled keys in JS order.
+// Keep conditions unevaluated until the last write, including across nested arrays.
+function solidList(root: ExpressionNode, context: ExpressionContext, depth: number): ClassAlternative[] {
+  type Entry = { tokens: ClassToken[]; condition?: ExpressionNode; overwrite?: boolean }
+  type State = {
+    keys: Map<string, Entry>
+    guard: Guard
+    unresolved?: SourceRange
+    correlationUnknown?: boolean
+    ownerUnknown?: boolean
+  }
+  const unknown = (state: State, node: ExpressionNode) => ({
+    ...state,
+    unresolved: state.unresolved ?? expressionRange(node, context),
+    ownerUnknown: state.ownerUnknown || state.keys.size === 0
+  })
+  const assign = (state: State, key: string, entry: Entry) => {
+    if (key && key !== 'undefined') {
+      const previous = state.keys.get(key)
+      const overwrite = previous && (!previous.condition || truth(previous.condition, context) !== false)
+      state.keys.set(key, { ...entry, overwrite })
+    }
+    return state
+  }
+  const visit = (states: State[], node: ExpressionNode, level: number): State[] => {
+    if (level > 64) return states.map((state) => unknown(state, node))
+    if (node.expression && expressionWrappers.has(node.type)) return visit(states, node.expression, level + 1)
+    if (node.type === 'ArrayExpression') {
+      for (const item of node.elements ?? []) if (item) states = visit(states, item, level + 1)
+      return states
+    }
+    if (node.type === 'ObjectExpression') {
+      for (const property of node.properties ?? []) {
+        const { key } = property
+        const value = key?.type === 'Identifier' && !property.computed ? key.name : key?.value
+        if (
+          !key ||
+          !['Property', 'ObjectProperty'].includes(property.type) ||
+          property.method ||
+          (property.kind && property.kind !== 'init') ||
+          (typeof value !== 'string' && typeof value !== 'number') ||
+          value === '__proto__'
+        ) {
+          states = states.map((state) => unknown(state, property))
+          continue
+        }
+        const tokens =
+          typeof value === 'string' && key.type !== 'Identifier'
+            ? jsStringTokens(value, key, context)
+            : [{ value: String(value), range: expressionRange(key, context) }]
+        for (const state of states)
+          assign(state, String(value), { tokens, condition: property.value as ExpressionNode })
+      }
+      return states
+    }
+    const test =
+      node.type === 'ConditionalExpression'
+        ? node.test
+        : node.type === 'LogicalExpression' && ['&&', '||'].includes(node.operator ?? '')
+          ? node.left
+          : undefined
+    if (test) {
+      const next: State[] = []
+      for (const branch of conditionBranches(test, context)) {
+        const selected =
+          node.type === 'ConditionalExpression'
+            ? branch.when
+              ? node.consequent
+              : node.alternate
+            : branch.when
+              ? node.operator === '&&'
+                ? node.right
+                : node.left
+              : node.operator === '||'
+                ? node.right
+                : numericLiteral(node.left) === 0
+                  ? node.left
+                  : undefined
+        const compatible = states.flatMap((state) => {
+          const guard = combineGuards(state.guard, branch.guard)
+          return guard
+            ? [
+                {
+                  ...state,
+                  keys: new Map(state.keys),
+                  guard,
+                  correlationUnknown: state.correlationUnknown || branch.unknown
+                }
+              ]
+            : []
+        })
+        if (compatible.length) next.push(...(selected ? visit(compatible, selected, level + 1) : compatible))
+        if (next.length > 256) return states.map((state) => unknown(state, node))
+      }
+      return next
+    }
+    const number = numericLiteral(node)
+    if (number !== undefined) {
+      const key = String(number)
+      const tokens = [{ value: key, range: expressionRange(node, context) }]
+      return states.map((state) => assign(state, key, { tokens }))
+    }
+    const values = evaluateClassExpression(node, context, 'scalar', level + 1)
+    const next: State[] = []
+    for (const state of states)
+      for (const value of values) {
+        const guard = combineGuards(state.guard, value.guard)
+        if (!guard) continue
+        const current = {
+          ...state,
+          guard,
+          keys: values.length === 1 ? state.keys : new Map(state.keys),
+          correlationUnknown: state.correlationUnknown || value.correlationUnknown
+        }
+        const key =
+          typeof node.value === 'string'
+            ? node.value
+            : node.type === 'TemplateLiteral'
+              ? node.quasis?.[0]?.value.cooked
+              : value.tokens.map((t) => t.value).join(' ')
+        next.push(value.unresolved ? unknown(current, node) : assign(current, key ?? '', { tokens: value.tokens }))
+        if (next.length > 256) return states.map((state) => unknown(state, node))
+      }
+    return next
+  }
+  const result: ClassAlternative[] = []
+  for (const { keys, ...state } of visit([{ keys: new Map(), guard: {} }], root, depth)) {
+    let values: ClassAlternative[] = [{ tokens: [], ...state }]
+    const ordered = Object.fromEntries(keys)
+    for (const key of Object.keys(ordered)) {
+      const { tokens, condition, overwrite } = ordered[key]
+      const enabled = [{ tokens, guard: {} }]
+      if (!condition) {
+        values = combineClasses(values, enabled, context.index)
+        continue
+      }
+      if (overwrite && truth(condition, context) === undefined) {
+        values = values.map((value) => ({
+          ...value,
+          unresolved: value.unresolved ?? expressionRange(condition, context)
+        }))
+        continue
+      }
+      if (
+        truth(condition, context) === undefined &&
+        !guardFor(condition, context).unknown &&
+        values.every(
+          (v) =>
+            !v.unresolved &&
+            v.tokens.length &&
+            ['block', 'element'].includes(context.classifyBase?.(v.tokens[0].value) ?? '')
+        ) &&
+        tokens.every((t) => context.inertClassExtra?.(t.value))
+      ) {
+        context.index.metrics.inertOptionalTokens += tokens.length
+        continue
+      }
+      values = combineClasses(
+        values,
+        [...underGuard(enabled, condition, true, context), ...underGuard(empty(), condition, false, context)],
+        context.index
+      )
+    }
+    result.push(...values)
+    if (result.length > 256) return [{ tokens: [], guard: {}, unresolved: expressionRange(root, context) }]
+  }
+  return result
 }

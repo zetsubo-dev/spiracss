@@ -2,6 +2,10 @@
 
 All notable changes to this extension will be documented in this file.
 
+## 0.7.0
+
+- Align the version with the HTML CLI. Comment link behavior is unchanged.
+
 ## 0.6.1
 
 ### Changed

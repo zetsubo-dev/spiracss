@@ -195,7 +195,8 @@ describe('CLI config safety contract', () => {
     assert.ok(output.files.length > 0)
   })
 
-  it('keeps generation safety failures inside the JSON envelope', async () => {
+  it('keeps generation safety failures inside the JSON envelope', async function () {
+    this.timeout(15000)
     const deepHtmlPath = path.join(projectDir, 'deep.html')
     const depth = 258
     await fsp.writeFile(

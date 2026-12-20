@@ -2,6 +2,18 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.7.0
+
+- Enable Solid 2 class arrays and objects with `jsx.dialect: 'solid'`. Use the same source tree for lint and SCSS generation.
+- Both JSX dialects check local JSX at the parent that calls a function child. This includes JSX pushed into arrays and even unused JSX. Move unrelated helpers outside the callback. Solid fallbacks are checked too. Solid Portal, React DOM createPortal and Vue Teleport have independent destinations. These changes can affect generated selectors.
+- Valid code that passed 0.6.1 can now report `SOURCE_RELATION_UNRESOLVED`. For example, declaring `const spinner = <p class="spinner" />` and using both `{a ? spinner : <p class="t" />}` and `{b ? spinner : <p class="u" />}` leaves the Element's owning Block uncertain. Write the JSX at each use or give it its own Block.
+- A single conditional use still works. For example, use `const sep = <hr class="sep" />` once as `{i > 0 && sep}` inside `map`, or declare it at module scope and use it once as `{a && sep}` in a component.
+- If you pass `const icon = <div className="icon-box" />` to `<Card icon={icon} />` and also use it in `<p className="count">{describe(icon)}</p>`, you can get `ELEMENT_PARENT_OF_BLOCK`. When SpiraCSS cannot determine what a function returns, it checks the argument as a child at the call site. If the function returns text, compute `const text = describe(icon)` first and use `{text}` inside the paragraph.
+- SpiraCSS checks a named renderer independently until it finds an enclosing Block at the call site. Using `const row = () => React.cloneElement(<p className="label" />)` in `<Card icon={<List>{row}</List>} />` can report `ELEMENT_WITHOUT_BLOCK_ANCESTOR` even if Card wraps the icon in a Block internally. Wrap the content returned by `row` in its own Block, such as `<div className="icon-box">`.
+- Moving an Element on its own with `createPortal(<p className="tip" />, document.body)` reports `SOURCE_RELATION_UNRESOLVED` because the destination Block is unknown. Wrap the content in its own Block, such as `<div className="tip-box">`, before moving it.
+- Vue's `<Teleport :disabled="x">` also reports `SOURCE_RELATION_UNRESOLVED` because the destination can change at runtime. If the content always moves, omit `disabled` and give it its own Block. Otherwise, write separate branches for local and moved content.
+- Preserve JSX and TSX syntax when inserting placeholder classes, including selections of adjacent siblings. Avoid repeated evaluation of long logical attribute expressions.
+
 ## 0.6.1
 
 ### Security

@@ -233,11 +233,15 @@ export function validateMarkup(
       const root = mode === 'root' && rootUnits.has(element) && element.rootRule !== false
       const unresolved = alternative.unresolved
       const ownerUnknown = Boolean(alternative.ownerUnknown || (unresolved && !base))
-      if (unresolved && !element.component)
+      if (unresolved && (!element.component || alternative.jsxList === 'solid'))
         errors.push({
           code: 'DYNAMIC_CLASS_UNRESOLVED',
           kind: 'unresolved',
-          message: 'The effective class value cannot be established statically.',
+          message:
+            'The effective class value cannot be established statically.' +
+            (alternative.jsxList === 'default'
+              ? " For Solid 2, set jsx.dialect to 'solid' in spiracss.config.js."
+              : ''),
           baseClass: base || element.tag,
           path: frame.path,
           range: unresolved
@@ -280,7 +284,8 @@ export function validateMarkup(
           if (element.htmlRecovery && RELATIONS.has(issue.code)) continue
           if (issue.code === 'ELEMENT_PARENT_OF_BLOCK' && frame.parentUnknown) continue
           if (element.component && RELATIONS.has(issue.code)) continue
-          if (issue.code === 'ELEMENT_WITHOUT_BLOCK_ANCESTOR' && (element.ancestryUnknown || frame.ancestorUnknown))
+          if (issue.code === 'ROOT_NOT_BLOCK' && element.relationUnknown && rules.classify(base) === 'element') continue
+          if (issue.code === 'ELEMENT_WITHOUT_BLOCK_ANCESTOR' && (element.ancestryUnknown ?? frame.ancestorUnknown))
             continue
           if (
             RELATIONS.has(issue.code) &&
@@ -395,12 +400,11 @@ export function validateMarkup(
       const nextParent = base && !element.component && !ownerUnknown ? node : parent
       const nextAncestor =
         base && !element.component && !ownerUnknown && rules.classify(base) === 'block' ? node : ancestor
-      if (element.relationUnknown && rules.classify(base) === 'element' && !ancestor)
+      if (element.relationUnknown && rules.classify(base) === 'element')
         errors.push({
           code: 'SOURCE_RELATION_UNRESOLVED',
           kind: 'unresolved',
-          message:
-            'This local JSX value has source insertion sites whose owning Block cannot be established by the supported single-const relation.',
+          message: 'The owning Block at the destination of this element cannot be established from its source.',
           baseClass: base,
           path: frame.path,
           range: element.relationUnknown
@@ -419,9 +423,7 @@ export function validateMarkup(
         path: base ? [...frame.path, base] : frame.path,
         classlessSuppressed: frame.classlessSuppressed || INTERNAL.has(element.tag),
         guard,
-        ancestorUnknown: nextAncestor
-          ? false
-          : frame.ancestorUnknown || ownerUnknown || Boolean(element.ancestryUnknown),
+        ancestorUnknown: nextAncestor ? false : (element.ancestryUnknown ?? frame.ancestorUnknown) || ownerUnknown,
         parentUnknown:
           !element.component && ownerUnknown ? true : base && !element.component ? false : frame.parentUnknown
       })

@@ -6,6 +6,7 @@ import { type CheerioAPI, load } from 'cheerio'
 import type { AnyNode, Element } from 'domhandler'
 import { lstatSync, readdirSync, realpathSync } from 'fs'
 import * as path from 'path'
+import { assertJsx } from './config-options'
 import { htmlClassTokens } from './markup/class-values'
 import { completeDiagnostic } from './markup/repair'
 import { SourceIndex } from './markup/source'
@@ -442,6 +443,7 @@ export type GeneratorOptions = {
   childFileCase?: FileNameCase
   selectorPolicy?: SelectorPolicy
   external?: ExternalOptions
+  jsx?: JsxConfig
   jsxClassBindings?: JsxClassBindingsConfig
   htmlLint?: HtmlLintOptions
 }
@@ -456,6 +458,7 @@ type NormalizedExternalOptions = {
   prefixes: string[]
 }
 
+export type JsxConfig = { dialect?: 'default' | 'solid' }
 export type JsxClassBindingsConfig = Pick<JsxClassBindingOptions, 'memberAccessAllowlist'>
 
 export type GeneratedFile = {
@@ -2340,11 +2343,13 @@ export function lintHtmlStructure(
 
 /** Shared pure rule operations used by source adapters; configuration is invocation-local. */
 export function createMarkupRuleContext(config: {
+  jsx?: JsxConfig
   naming?: NamingOptions
   selectorPolicy?: SelectorPolicy
   external?: ExternalOptions
   htmlLint?: HtmlLintOptions
 }) {
+  assertJsx(config.jsx)
   const rawNaming = config.naming ?? {}
   const naming = {
     ...rawNaming,

@@ -1,6 +1,7 @@
 import { parse as parseVue, parserOptions } from '@vue/compiler-dom'
 import { parse as parseScript, parseExpression } from '@babel/parser'
 import { createMarkupRuleContext, type HtmlLintMode } from '../../generator-core'
+import { separatePortalRoots } from '../portals'
 import { htmlClassTokens } from '../class-values'
 import {
   composeClassAlternatives,
@@ -189,6 +190,7 @@ export function adaptVueDomAst(
     if (text === 'null') node = { type: 'NullLiteral', value: null, start: 0, end }
     return { node, context }
   }
+  let hasPortals = false
   const children = (
     nodes: VueNode[],
     inherited: Guard,
@@ -448,9 +450,29 @@ export function adaptVueDomAst(
       } else if (character === '"' || character === "'") quote = character
       else if (character === '>') break
     }
+    const portal = node.tag?.toLowerCase() === 'teleport'
+    if (portal) {
+      hasPortals = true
+      const disabled = node.props?.find(
+        (p) =>
+          p.name === 'disabled' ||
+          (p.name === 'bind' &&
+            (!p.arg || !p.arg.isStatic || (p.arg.content === 'disabled' && p.exp?.content.trim() !== 'false')))
+      )
+      if (disabled)
+        document.issues.push({
+          code: 'SOURCE_RELATION_UNRESOLVED',
+          kind: 'unresolved',
+          message: 'Teleport may render in place when disabled.',
+          baseClass: '',
+          path: [],
+          range: sourceRange(disabled.loc)
+        })
+    }
     if (node.tagType === 1 && classes.some((value) => value.unresolved)) forwarded.add(start)
     return [
       {
+        portal,
         tag: node.tag ?? '',
         range: sourceRange(node.loc),
         openRange: [start, openingEnd],
@@ -487,6 +509,7 @@ export function adaptVueDomAst(
       })
     } else document.roots.push(...children(template.children ?? [], {}, 0))
   }
+  if (hasPortals) separatePortalRoots(document)
   document.outOfScope = forwarded.size
   return document
 }

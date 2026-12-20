@@ -338,6 +338,60 @@ suite('SpiraCSS HTML to SCSS Extension Test Suite', () => {
     )
   })
 
+  test('Solid TSX selection preserves CLI and ESTree diagnostic ranges and skips unsafe formatting', async function () {
+    const source =
+      '// 🌱\n<div class={["card-box",props.class]}><For each={rows}>{x=>x.name ?? <li/>}</For><p class="body">{xs.map(x=>{const rows=[];xs.forEach(y=>rows.push(<div class="n-box"/>));return <Card icon={<span/>}>{rows}</Card>})}</p></div>;const item=x=><li class="entry"/>;const ItemList=memo(props=><List {...props}>{xs.map(item)}</List>)'
+    const prefix = '// outside selection\n  '
+    const tempDir = fs.mkdtempSync(path.join(fixturesDir, 'solid-'))
+    const file = path.join(tempDir, 'example.tsx')
+    fs.writeFileSync(file, prefix + source)
+    writeConfig("module.exports={jsx:{dialect:'solid'}}")
+    const editor = await openAndSelectAll(file)
+    const doc = editor.document
+    try {
+      for (const command of ['extension.generateSpiracssScssFromRoot', 'extension.generateSpiracssScssFromSelection']) {
+        await vscode.window.showTextDocument(doc)
+        editor.selection = new vscode.Selection(doc.positionAt(prefix.length), doc.positionAt(doc.getText().length))
+        await vscode.commands.executeCommand(command)
+        await hideOutputPanel()
+        const issues = vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source === 'SpiraCSS')
+        assert.deepStrictEqual(
+          issues.map((d) => [d.code, doc.offsetAt(d.range.start), doc.offsetAt(d.range.end)]),
+          [
+            ['DYNAMIC_CLASS_UNRESOLVED', 'props.class'],
+            ['CLASSLESS_TAG_NOT_ALLOWED', '<li/>'],
+            ['ELEMENT_PARENT_OF_BLOCK', 'n-box'],
+            ['CLASSLESS_TAG_NOT_ALLOWED', '<span/>'],
+            ['ELEMENT_WITHOUT_BLOCK_ANCESTOR', 'entry']
+          ].map(([code, value]) => [
+            code,
+            prefix.length + source.indexOf(value),
+            prefix.length + source.indexOf(value) + value.length
+          ])
+        )
+        assert.deepStrictEqual(fs.readdirSync(tempDir), ['example.tsx'])
+      }
+      await vscode.window.showTextDocument(doc)
+      await editor.edit((edit) =>
+        edit.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), '<Card><p/></Card>')
+      )
+      editor.selection = new vscode.Selection(doc.positionAt(0), doc.positionAt(doc.getText().length))
+      await vscode.commands.executeCommand('extension.insertSracssPlaceholders')
+      assert.strictEqual(doc.getText(), '<Card><p/></Card>')
+      await editor.edit((edit) =>
+        edit.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), '<p>a</p>\n<p>b</p>')
+      )
+      editor.selection = new vscode.Selection(doc.positionAt(0), doc.positionAt(doc.getText().length))
+      await vscode.commands.executeCommand('extension.insertSracssPlaceholders')
+      assert.strictEqual(doc.getText(), '<p class="block-box">a</p>\n<p class="block-box">b</p>')
+    } finally {
+      await vscode.window.showTextDocument(doc)
+      await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
+      writeConfig(cjsConfigContent)
+      removePath(tempDir)
+    }
+  })
+
   test('Legacy template extensions keep legacy diagnostics when associated with HTML', async function () {
     this.timeout(20000)
     const extension = vscode.extensions.getExtension('spiracss.spiracss-html-to-scss')

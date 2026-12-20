@@ -2,7 +2,7 @@
 
 ## Node.js 24 LTS
 
-The v0.6.1 npm packages require Node.js `>=24.24.0 <25`. Development uses
+The v0.7.0 npm packages require Node.js `>=24.24.0 <25`. Development uses
 [Node.js 24.24.0](https://nodejs.org/en/blog/release/v24.24.0). Keep Node.js
 current within the 24.x LTS line. A dependency audit does not check the runtime.
 

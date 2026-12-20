@@ -421,6 +421,34 @@ async function generateScss(
   return { generatedCount: generated.length, wroteCount }
 }
 
+function documentFormat(document: vscode.TextDocument) {
+  const byLanguage: Record<string, MarkupFormat> = {
+    html: 'html',
+    webc: 'webc',
+    javascriptreact: 'jsx',
+    typescriptreact: 'tsx',
+    astro: 'astro',
+    vue: 'vue'
+  }
+  const extension = path.extname(document.uri.fsPath).toLowerCase()
+  const byExtension: Record<string, MarkupFormat> = {
+    '.html': 'html',
+    '.htm': 'html',
+    '.webc': 'webc',
+    '.jsx': 'jsx',
+    '.tsx': 'tsx',
+    '.astro': 'astro',
+    '.vue': 'vue'
+  }
+  const legacy = ['.ejs', '.njk', '.nunjucks', '.svelte'].includes(extension)
+  const format = legacy
+    ? undefined
+    : extension === '.webc'
+      ? 'webc'
+      : (byLanguage[document.languageId] ?? byExtension[extension])
+  return { format, legacy }
+}
+
 /* ---------- command registration ---------- */
 export function activate(ctx: vscode.ExtensionContext): void {
   ctx.subscriptions.push(outputChannel)
@@ -443,30 +471,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
     globalWriteChoice = null
     try {
-      const byLanguage: Record<string, MarkupFormat> = {
-        html: 'html',
-        webc: 'webc',
-        javascriptreact: 'jsx',
-        typescriptreact: 'tsx',
-        astro: 'astro',
-        vue: 'vue'
-      }
-      const extension = path.extname(ed.document.uri.fsPath).toLowerCase()
-      const byExtension: Record<string, MarkupFormat> = {
-        '.html': 'html',
-        '.htm': 'html',
-        '.webc': 'webc',
-        '.jsx': 'jsx',
-        '.tsx': 'tsx',
-        '.astro': 'astro',
-        '.vue': 'vue'
-      }
-      const legacy = ['.ejs', '.njk', '.nunjucks', '.svelte'].includes(extension)
-      const format = legacy
-        ? undefined
-        : extension === '.webc'
-          ? 'webc'
-          : (byLanguage[ed.document.languageId] ?? byExtension[extension])
+      const { format, legacy } = documentFormat(ed.document)
       let document: MarkupDocument | undefined
       const parsers = format ? await loadMarkupParsers([format]) : {}
       const parser = format ? parsers[format] : undefined
@@ -578,14 +583,19 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('extension.insertSracssPlaceholders', async (): Promise<void> => {
       const ed = vscode.window.activeTextEditor
       if (!ed) return
-      const html = ed.document.getText(ed.selection).trim()
-      if (!html) {
+      const { format: input } = documentFormat(ed.document)
+      const format = input === 'tsx' || input === 'jsx' ? input : undefined
+      const selection = ed.document.getText(ed.selection)
+      const html = format ? selection : selection.trim()
+      if (!html.trim()) {
         vscode.window.showErrorMessage(vscode.l10n.t('No selection.'))
         return
       }
       const options = await loadProjectOptionsForUri(ed.document.uri)
       if (!options) return
-      const result = insertPlaceholdersWithInfo(html, options.naming, options.htmlFormat.classAttribute, {
+      const attribute = format && options.jsx?.dialect === 'solid' ? 'class' : options.htmlFormat.classAttribute
+      const result = insertPlaceholdersWithInfo(html, options.naming, attribute, {
+        format,
         jsxClassBindings: options.jsxClassBindings
       })
 
@@ -602,9 +612,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
       // If template syntax is detected, warn and skip
       if (result.hasTemplateSyntax) {
         vscode.window.showWarningMessage(
-          vscode.l10n.t(
-            'Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so placeholder insertion was skipped. Use only static HTML fragments.'
-          )
+          format
+            ? vscode.l10n.t('Skipped placeholder insertion because the JSX syntax tree could not be preserved.')
+            : vscode.l10n.t(
+                'Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so placeholder insertion was skipped. Use only static HTML fragments.'
+              )
         )
         return
       }

@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.7.0
+
+- Align the version with the HTML CLI. Stylelint rules are unchanged.
+
 ## 0.6.1
 
 ### Fixed

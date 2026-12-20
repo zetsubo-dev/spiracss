@@ -62,6 +62,34 @@ Note: If you use npm, replace `pnpm exec` with `npx` or `npm exec`.
 
 HTML lint and HTML-to-SCSS require `spiracss.config.js` by default. If the project config is intentionally unavailable, pass `--allow-provisional` explicitly; the result uses fallback defaults and must not be treated as final project validation. Without that flag, the commands fail with `CONFIG_MISSING` (including JSON mode).
 
+## Solid 2 and JSX in 0.7.0
+
+Set the dialect in the Solid package's `spiracss.config.js`. The default dialect keeps scalar JSX classes. Run the CLI in that package, pass the same resolved options to ESLint and open the package as a VS Code workspace folder.
+
+```js
+export default { jsx: { dialect: 'solid' } }
+```
+
+```tsx
+<div class={['card-box', { 'u-hidden': hidden() }]}>
+  <Show when={ready()} fallback={<p class="empty" />}>
+    <p class="body" />
+  </Show>
+</div>
+```
+
+With `u-` allowed as an external prefix, both `.empty` and `.body` belong to `.card-box`. Solid uses only `class`. Nested arrays assign whole keys in order, including numbers. A later `{ 'card-box': false }` removes that key. An unknown key or an external value such as `props.class` can change the result. Lint reports `DYNAMIC_CLASS_UNRESOLVED` and continues checking descendants. Generation stops by default. `--ignore-structure-errors` allows partial output without a passing result.
+
+- In both dialects, a function child or `children` callback renders its return expression at the child position. The checker attaches remaining local JSX to the calling parent once, including `xs.forEach(x => rows.push(<li class="item" />))` and even an unused `const unused = <div class="n-box" />`. Move unrelated helpers outside the callback.
+- With `let e = <div class="sub-box" />` and `return <div class="wrapper">{e}</div>`, the checker places `.sub-box` under the calling parent. To place it inside `.wrapper`, write the JSX there or use a single-use `const` if the value never changes.
+- Declare a JSX `const` on its own and use it once as a child to link it at that position. This works across nested callbacks and from module scope in the same file. Solid control fallbacks and the first argument to React DOM `createPortal` count as child uses. Predicate-only references, property reads like `rows.length`, and other component returns do not count. Reusing a bare Element in multiple conditional children can report `SOURCE_RELATION_UNRESOLVED`. Inline it at each use or give it its own Block.
+- JSX used only in a test, passed to other props such as `icon`, or passed after the first argument of `createPortal` is checked separately. A `Switch` with more than 256 branch states reports `SOURCE_RELATION_UNRESOLVED`.
+- Solid controls (`For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration`, `Hydration`) add no DOM level. A fallback is an alternative branch. Value imports from `solid-js` or `@solidjs/web` work in either dialect, including aliases and namespaces. Only the Solid dialect recognizes unbound control names. Local bindings take precedence.
+- Solid `Portal`, React DOM `createPortal` and Vue `Teleport` start independent trees. Give moved content its own Block. An Element without a known Block or a possibly disabled Teleport produces `SOURCE_RELATION_UNRESOLVED`. Solid `Dynamic` uses a static tag when available. An unknown tag needs a class to establish ownership.
+- Only proven zero-argument accessor reads, such as a local Solid signal or memo, share a condition. A value like `data-state={state()}` remains unresolved. Use explicit alternatives such as `data-state={open() ? 'open' : 'closed'}`.
+
+For JSX/TSX files, the formatter reparses the result and accepts only added class attributes. If the tree changes otherwise, it warns and leaves the source untouched. You can select adjacent siblings together. Standard input defaults to HTML. Use `--format jsx` or `--format tsx` for JSX input. The Solid dialect inserts `class`. In the API, pass `{ format: 'tsx' }` or `{ format: 'jsx' }` to `insertPlaceholdersWithInfo`.
+
 ## Source-aware engine in 0.6.0
 
 Version 0.6.0 adds HTML/WebC/JSX/TSX/Astro/Vue selection by extension or `--format`; stdin still defaults to HTML. Version 0.5.1 does not contain this engine. Formal-parser failures do not fall back to text extraction.
@@ -143,8 +171,8 @@ Note: If your project is CommonJS (no `"type": "module"` in `package.json`), use
 
 - Template syntax (EJS/Nunjucks/Astro) is skipped for formatting to avoid breaking markup.
 - `generator.layoutMixins` defaults to an empty array (disabled). Set it only if your project defines the referenced mixins.
-- JSX class/className supports best-effort extraction when static class names are present (strings, template literals with static parts plus string literals or member access inside `${}`; string literals inside dynamic expressions may still be extracted, and member access like `styles.foo` or `styles["foo"]`). If `jsxClassBindings.memberAccessAllowlist` is set, only the listed base identifiers are treated as class sources (empty array disables member access extraction entirely). Chained member access (e.g. `styles.layout.hero`) is treated as dynamic and skipped.
-- Placeholder formatting skips JSX bindings that include dynamic expressions (e.g. conditions, props, function calls, non-static `${}` segments). When formatting JSX/TSX, bindings are normalized to plain class strings for placeholders; treat the output as scaffolding (not CSS Modules-safe).
+- The legacy HTML extraction API uses best-effort class strings. For JSX/TSX, use the source-aware engine and set `jsxClassBindings.memberAccessAllowlist` to restrict static member access.
+- Pass the input format when formatting JSX on stdin.
 - The conversion spec is shared with the VS Code HTML to SCSS extension.
 
 ## SCSS root style

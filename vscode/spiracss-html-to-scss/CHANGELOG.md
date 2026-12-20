@@ -2,6 +2,10 @@
 
 All notable changes to this extension will be documented in this file.
 
+## 0.7.0
+
+- Bundle HTML CLI 0.7.0 for Solid 2, JSX function children and independent portal roots. Preserve JSX syntax when inserting placeholders, including selections of adjacent siblings.
+
 ## 0.6.1
 
 ### Changed

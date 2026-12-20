@@ -36,6 +36,7 @@
   "(root)": "（ルート）",
   "Check the notification for the first issue and the output panel for full details.": "最初のエラーは通知で確認し、詳細は出力パネルを確認してください。",
   "(and {0} more)": "（他 {0} 件）",
+  "Skipped placeholder insertion because the JSX syntax tree could not be preserved.": "JSX の構文を維持できないため、プレースホルダーを挿入しませんでした。",
   "Template syntax (EJS, Nunjucks, JSX, etc.) was detected, so placeholder insertion was skipped. Use only static HTML fragments.": "テンプレート構文（EJS, Nunjucks, JSX 等）が検出されたため、プレースホルダの付与をスキップしました。静的な HTML 断片に対してのみ使用してください。",
   "No placeholders to insert.": "付与するプレースホルダはありません。",
   "SpiraCSS placeholders inserted.": "SpiraCSS プレースホルダを付与しました。"

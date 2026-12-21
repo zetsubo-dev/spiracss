@@ -1015,12 +1015,7 @@
 </tr>
 </tbody>
 </table>
-<p>補足:</p>
-<ul>
-<li>入力の <code dir="auto">class</code> / <code dir="auto">className</code> はこの設定に合わせて統一されます</li>
-<li>内部では <code dir="auto">class</code> / <code dir="auto">className</code> を一時的に <code dir="auto">data-spiracss-classname</code> に変換して処理し、出力時に設定値へ戻します</li>
-<li>ファイル拡張子などの自動判定は行いません</li>
-</ul>
+<p>HTML の出力と JSX に追加する属性には、<code dir="auto">htmlFormat.classAttribute</code>（既定は <code dir="auto">class</code>）を使います。JSX・TSX では既存の属性名を変えません。<code dir="auto">jsx.dialect</code> が <code dir="auto">'solid'</code> のときは、<code dir="auto">className</code> を指定しても JSX には必ず <code dir="auto">class</code> を追加します。入力形式は拡張子で判定します。<code dir="auto">--format html</code>、<code dir="auto">--format jsx</code>、<code dir="auto">--format tsx</code> で明示することもできます。標準入力の既定は HTML です。</p>
 <h2 id="jsxdialect">jsx.dialect</h2>
 <p>既定値は <code dir="auto">'default'</code> です。Solid 2 のパッケージでは <code dir="auto">'solid'</code> を指定します。<code dir="auto">class</code> の配列とオブジェクトを解釈し、<code dir="auto">className</code> と <code dir="auto">classList</code> はクラスとして数えません。JSX の種類は自動判定しません。未知のキーや値は設定エラーになります。</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="js"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">export</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">default</span><span style="--0:#D6DEEB;--1:#403F53"> { jsx: { dialect: </span><span style="--0:#D9F5DD;--1:#111111">'</span><span style="--0:#ECC48D;--1:#984E4D">solid</span><span style="--0:#D9F5DD;--1:#111111">'</span><span style="--0:#D6DEEB;--1:#403F53"> } }</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="クリップボードにコピー" data-copied="コピーしました！" data-code="export default { jsx: { dialect: &#x27;solid&#x27; } }"><div></div></button></div></figure></div>

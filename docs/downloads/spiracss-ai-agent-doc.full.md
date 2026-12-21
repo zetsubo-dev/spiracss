@@ -91,7 +91,7 @@ For Solid 2 use `jsx: { dialect: 'solid' }`. The default is `'default'`. See sec
 - Run tools from the directory that contains spiracss.config.js.
 - spiracss-html-lint: uses stylelint.base.naming (fallback: stylelint.class.naming), merged external (base + class), and top-level selectorPolicy.
 - spiracss-html-to-scss (generator): uses generator.globalScssModule, pageEntryAlias, pageEntrySubdir, childScssDir, layoutMixins, rootFileCase; also uses naming + external (base + class) + selectorPolicy for classification.
-- spiracss-html-format: uses htmlFormat.classAttribute ("class" | "className"); data-spiracss-classname is an internal placeholder and is normalized back to class/className (do not author it).
+- spiracss-html-format. The formatter uses `htmlFormat.classAttribute` (default `class`) for HTML output and new JSX attributes. In JSX/TSX, existing attributes keep their spelling. With `jsx.dialect: 'solid'`, new JSX attributes always use `class`, even when the setting is `className`. The file extension selects the format unless you pass `--format html`, `--format jsx` or `--format tsx`. Standard input defaults to HTML.
 - HTML lint does not enforce a configured or semantic maximum HTML Block nesting depth. It checks class classification and parent/child validity (for example, an Element cannot directly contain a Block); Block > Block relationships may continue to any practical HTML depth. An internal `MAX_DEPTH` safety guard only rejects pathological parser input and is not an SpiraCSS design rule.
 - `MAX_BLOCK_NESTING_DEPTH` and `tooDeepBlockNesting` belong to Stylelint's `spiracss/class-structure` rule. They are SCSS selector-writing checks, not HTML CLI checks.
 - If config is missing, HTML CLI lint/generation exit with `CONFIG_MISSING` unless `--allow-provisional` is passed. If unreadable, tools exit with error.
@@ -465,13 +465,50 @@ export default { jsx: { dialect: 'solid' } }
 
 With `u-` allowed as an external prefix, both `.empty` and `.body` belong to `.card-box`. Solid uses only `class`. Nested arrays assign whole keys in order, including numbers. A later `{ 'card-box': false }` removes that key. An unknown key or an external value such as `props.class` can change the result. Lint reports `DYNAMIC_CLASS_UNRESOLVED` and continues checking descendants. Generation stops by default. `--ignore-structure-errors` allows partial output without a passing result.
 
-- In both dialects, a function child or `children` callback renders its return expression at the child position. The checker attaches remaining local JSX to the calling parent once, including `xs.forEach(x => rows.push(<li class="item" />))` and even an unused `const unused = <div class="n-box" />`. Move unrelated helpers outside the callback.
-- With `let e = <div class="sub-box" />` and `return <div class="wrapper">{e}</div>`, the checker places `.sub-box` under the calling parent. To place it inside `.wrapper`, write the JSX there or use a single-use `const` if the value never changes.
-- Declare a JSX `const` on its own and use it once as a child to link it at that position. This works across nested callbacks and from module scope in the same file. Solid control fallbacks and the first argument to React DOM `createPortal` count as child uses. Predicate-only references, property reads like `rows.length`, and other component returns do not count. Reusing a bare Element in multiple conditional children can report `SOURCE_RELATION_UNRESOLVED`. Inline it at each use or give it its own Block.
-- JSX used only in a test, passed to other props such as `icon`, or passed after the first argument of `createPortal` is checked separately. A `Switch` with more than 256 branch states reports `SOURCE_RELATION_UNRESOLVED`.
-- Solid controls (`For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration`, `Hydration`) add no DOM level. A fallback is an alternative branch. Value imports from `solid-js` or `@solidjs/web` work in either dialect, including aliases and namespaces. Only the Solid dialect recognizes unbound control names. Local bindings take precedence.
-- Solid `Portal`, React DOM `createPortal` and Vue `Teleport` start independent trees. Give moved content its own Block. An Element without a known Block or a possibly disabled Teleport produces `SOURCE_RELATION_UNRESOLVED`. Solid `Dynamic` uses a static tag when available. An unknown tag needs a class to establish ownership.
-- Only proven zero-argument accessor reads, such as a local Solid signal or memo, share a condition. A value like `data-state={state()}` remains unresolved. Use explicit alternatives such as `data-state={open() ? 'open' : 'closed'}`.
+#### Which JSX children belong to a parent?
+
+SpiraCSS checks JSX where it appears in the source. Write an Element directly under its intended parent to get the corresponding nested selector. For example, the following component generates `card-box.scss` with `> .label` and `> .row`.
+
+```tsx
+<div class="card-box">
+  <p class="label">{describe(title)}</p>
+  {items?.map(item => <p class="row">{item.title}</p>)}
+</div>
+```
+
+Fragments, array literals, `?:`, `&&`, `||`, `??` and returns from inline function children preserve this relationship. A single, unchanged declaration such as `const x = <p class="row"/>` also works when used once as a direct `{x}` child in the same scope. A nested child overrides the `children` prop, even a single space. Comments and lines containing only indentation leave the prop in effect.
+
+Calls and optional calls place the outermost JSX inside them at the call site. This includes arguments the function might discard. Using `describe(<div class="icon-box"/>)` inside the label above would put a Block under an Element and trigger `ELEMENT_PARENT_OF_BLOCK`. Pass the original text data instead.
+
+SpiraCSS cannot infer the parent from repeated variables, aliases, array or object lookups such as `item.body`, a call to a local renderer, or values passed to a callback by `Show` or `For`. Make shared UI a separate Block component. Function returns can be independent roots. Ordinary props and unlinked declarations are checked separately and can generate their own Block files. JSX used only in a condition, a property read such as `.key` or a portal target is checked locally and generates no new file. Statically unreachable branches are skipped.
+
+SpiraCSS skips statically dead branches and contradictions on the same unchanged binding or registered zero-argument accessor in children, props and local checks, including `Dynamic` and `For`. Separate comparisons, property reads and unregistered calls are independent, so checks can include extra branches while retaining reachable ones.
+
+`Switch` checks inline `Match` children in source order, including those in arrays, fragments and conditional expressions. The first match rules out later branches and `fallback`. Matches returned by variables or calls leave those branches open. A bare `when` means true. For `children` and supported `fallback` props, only the last explicit value is checked, including values in inline object spreads.
+
+Solid `class` preserves literal `0` through branches and short circuits, ignores `__proto__` in arrays and does not infer a runtime zero for `a` in `a && "x"`.
+
+#### Solid controls and portals
+
+- `For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration` and `Hydration` add no DOM level. A supported `fallback` is an alternative at the same parent. `Switch` takes the first matching branch. An empty array literal selects the loop fallback. A later spread that could replace a fallback triggers `SOURCE_RELATION_UNRESOLVED`.
+- Both dialects recognize value imports from `solid-js` and `@solidjs/web`, including aliases and namespaces. Use `@solidjs/web` for `Dynamic` and `Portal`. Local bindings take precedence. Only Solid mode recognizes unbound control names. These are source checks. Check the exports of your runtime before importing a control.
+- Repeated zero-argument calls to local signal or memo getters can share a condition, including optional calls such as `on?.()`. For inline children this also applies to the first parameter of unkeyed `Show` and `Match`. In `For`, the second parameter is a getter by default. For an unkeyed list, use `keyed={false}`. The first parameter is then a getter. With an inline key function, both parameters are getters.
+- Use a static tag or a class for `Dynamic`. Wrap Solid `Portal` and React DOM `createPortal` content in an independent Block. A lone Element at the destination triggers `SOURCE_RELATION_UNRESOLVED`. Vue `<Teleport :disabled="x">` also triggers this diagnostic. Write separate branches for moved and local content.
+- Astro parses closing tags in JSX attributes. `<Card children={v}/>` passes a prop. Use `<Card>{v}</Card>` for a slot.
+
+For safety, SpiraCSS limits how many combinations of conditions it explores. If there are too many, normal generation stops with `SOURCE_RELATION_UNRESOLVED` or `DYNAMIC_CLASS_UNRESOLVED`. Nesting beyond 256 levels, including arrays and fragments, triggers `MAX_DEPTH_EXCEEDED`.
+
+#### Reachability and limits in Solid 2
+
+Within the supported syntax and budgets, keep every reachable diagnostic and selector path. Exclude statically impossible branches and contradictory tests on the same stable condition, even in props, local checks and deferred diagnostics. Outside that exclusion guarantee, treat an extra report as a reason to inspect the source. **Keep the fix honest** by checking the actual parent and condition before changing a class. Never delete a class or weaken the configuration to silence a conservative check.
+
+1. Value flow stops at reuse, aliases, array or object lookups, renderer calls, arguments, returns across functions, reassignment and statement-level control flow. Runtime values from `Show` or `For` and default parameters are unknown.
+2. Only unchanged bindings in one scope and registered zero-argument accessors correlate across sites. Separate comparisons, property reads, unregistered calls, reassigned variables and names in different scopes may retain extra branches.
+3. For 0.6.1 compatibility, ordinary and optional calls place outermost JSX at the call site, even in discarded arguments and callbacks.
+4. Inline matches include `?:`, `&&`, `||` and `??` wrappers. An indirect match cannot rule out later matches or the fallback.
+5. The literal-zero rule covers signed and typed literals. Unknown conditions supply truth values only.
+6. Static checks cannot guarantee a runtime DOM match or linear time on arbitrary input.
+7. Solid 2.0.5 has no `Index`. Solid 1 `Suspense`, `ErrorBoundary` and `solid-js/web` are outside the control component set.
 
 For JSX/TSX files, the formatter reparses the result and accepts only added class attributes. If the tree changes otherwise, it warns and leaves the source untouched. You can select adjacent siblings together. Standard input defaults to HTML. Use `--format jsx` or `--format tsx` for JSX input. The Solid dialect inserts `class`.
 

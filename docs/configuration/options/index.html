@@ -1015,12 +1015,7 @@ Defaults to <strong>variant=<code dir="auto">data-variant</code> / state=<code d
 </tr>
 </tbody>
 </table>
-<p>Notes:</p>
-<ul>
-<li>Input <code dir="auto">class</code> / <code dir="auto">className</code> is normalized to this setting</li>
-<li>Internally, <code dir="auto">class</code> / <code dir="auto">className</code> are temporarily converted to <code dir="auto">data-spiracss-classname</code> and restored on output</li>
-<li>No file extension auto-detection is performed</li>
-</ul>
+<p>The formatter uses <code dir="auto">htmlFormat.classAttribute</code> (default <code dir="auto">class</code>) for HTML output and new JSX attributes. In JSX/TSX, existing attributes keep their spelling. With <code dir="auto">jsx.dialect: 'solid'</code>, new JSX attributes always use <code dir="auto">class</code>, even when the setting is <code dir="auto">className</code>. The file extension selects the format unless you pass <code dir="auto">--format html</code>, <code dir="auto">--format jsx</code> or <code dir="auto">--format tsx</code>. Standard input defaults to HTML.</p>
 <h2 id="jsxdialect">jsx.dialect</h2>
 <p>The default is <code dir="auto">'default'</code>. Choose <code dir="auto">'solid'</code> in a Solid 2 package to evaluate arrays and objects in <code dir="auto">class</code>. In this mode <code dir="auto">className</code> and <code dir="auto">classList</code> do not supply classes. The dialect is never inferred. Unknown keys or values are configuration errors.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="js"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">export</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">default</span><span style="--0:#D6DEEB;--1:#403F53"> { jsx: { dialect: </span><span style="--0:#D9F5DD;--1:#111111">'</span><span style="--0:#ECC48D;--1:#984E4D">solid</span><span style="--0:#D9F5DD;--1:#111111">'</span><span style="--0:#D6DEEB;--1:#403F53"> } }</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="export default { jsx: { dialect: &#x27;solid&#x27; } }"><div></div></button></div></figure></div>

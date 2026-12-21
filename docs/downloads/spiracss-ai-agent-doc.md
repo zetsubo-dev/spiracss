@@ -14,7 +14,17 @@ Compatibility: `@spiracss/stylelint-plugin` v0.7.0 and `@spiracss/html-cli` v0.7
 
 ## JSX and Solid 2
 
-Check the package's `jsx.dialect` before changing class syntax. Solid 2 needs `'solid'` and uses `class` only. A later object key can remove a class set earlier in an array. Keep unresolved forwarded classes visible. Check Solid fallbacks and JSX in function children. Remaining local JSX, including unused declarations and values added with `push`, belongs to the calling parent. Inline JSX or use a single-use `const` to place it inside a returned wrapper. Keep unrelated helpers outside the callback. Check predicate-only JSX and other props such as `icon` separately. Include the declaration when selecting a child or fallback that uses a local `const`. A portal needs its own Block.
+For Solid 2, set `jsx: { dialect: 'solid' }` in `spiracss.config.js`. Only `class` counts. Nested arrays and objects assign keys in order. A later `false` removes the matching key. SpiraCSS recognizes `For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration` and `Hydration` without adding a DOM level. For an unkeyed list, use `For` with `keyed={false}`. A supported `fallback` shares the parent. `Switch` takes the first inline `Match` in source order, including in arrays, fragments and conditional expressions. A bare `when` means true. Skip overwritten `children` and `fallback` values. Recognized accessors, including local signal and memo getters, can share a condition across `on()` and `on?.()`. Give `Dynamic` a static tag or a class.
+
+SpiraCSS skips statically dead branches and contradictions on the same unchanged binding or registered zero-argument accessor in children, props and local checks, including `Dynamic` and `For`. Separate comparisons, property reads and unregistered calls are independent, so checks can include extra branches while retaining reachable ones.
+
+Write each Element directly under its intended parent. JSX children include fragments, arrays, `?:`, `&&`, `||`, `??`, inline function returns and JSX inside calls, including optional calls. A single same-scope `const x = <Item/>` can link through one direct `{x}` child. Reuse, aliases, data lookups such as `item.body`, calls to local renderers and values passed by `Show` or `For` do not establish a parent. Make shared UI a separate Block component. Even `describe(<div class="icon-box"/>)` places JSX at the call site. For text, use `describe(title)`.
+
+Wrap React `createPortal` and Solid `Portal` content in a separate Block. Split Vue `<Teleport :disabled="x">` into local and moved branches. Astro now parses closing tags inside JSX attributes. `<Card children={v}/>` passes a prop. Use `<Card>{v}</Card>` for a slot.
+
+For safety, SpiraCSS limits how many combinations of conditions it explores. If there are too many, normal generation stops with `SOURCE_RELATION_UNRESOLVED` or `DYNAMIC_CLASS_UNRESOLVED`. Nesting beyond 256 levels, including arrays and fragments, triggers `MAX_DEPTH_EXCEEDED`.
+
+For JSX or TSX on stdin, pass `--format jsx` or `--format tsx` to the formatter. It preserves existing attribute names and adds `class` in Solid mode regardless of `htmlFormat.classAttribute`.
 
 ## Fix from the diagnostic
 

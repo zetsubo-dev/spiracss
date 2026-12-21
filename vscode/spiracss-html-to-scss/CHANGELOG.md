@@ -4,7 +4,19 @@ All notable changes to this extension will be documented in this file.
 
 ## 0.7.0
 
-- Bundle HTML CLI 0.7.0 for Solid 2, JSX function children and independent portal roots. Preserve JSX syntax when inserting placeholders, including selections of adjacent siblings.
+- Bundle HTML CLI 0.7.0 for validation and SCSS generation from the current selection.
+- Enable Solid 2 with `jsx: { dialect: 'solid' }`. SpiraCSS reads only `class`, processes nested arrays and objects in order and removes keys assigned `false`. Zero-argument reads of local signal and memo getters and recognized child function parameters can share a condition.
+- Check `For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration` and `Hydration` without adding a DOM level. Use `For` with `keyed={false}` for unkeyed lists. Supported fallbacks are separate branches. `Dynamic` needs a static tag or a class.
+- Check JSX at its source position, including fragments, arrays, `?:`, `&&`, `||`, `??`, inline function children and ordinary or optional calls. Newly checked children can expose class and hierarchy errors. JSX in conditions, non-rendering expressions and portal targets gets local checks only. A single same-scope `const x = <Item/>` can link through one direct `{x}` child. Reuse, aliases, data lookups such as `item.body`, local renderer calls and runtime arguments from `Show` or `For` do not establish a parent.
+- Write Elements directly under their parent and extract shared UI into a Block component. Even discarded JSX arguments count at the call site. Use `describe(title)` for text to avoid placing `describe(<div class="icon-box"/>)` under an Element.
+- Wrap moved content in a separate Block for React `createPortal` and Solid `Portal`. A lone Element or a possibly disabled Vue `Teleport` triggers `SOURCE_RELATION_UNRESOLVED`. Split `<Teleport :disabled="x">` into local and moved branches.
+- Preserve JSX relationships through type assertions and parenthesized portal calls. Recognize optional accessor calls in both parsers. SpiraCSS skips statically dead branches and contradictions on the same unchanged binding or registered zero-argument accessor in children, props and local checks, including `Dynamic` and `For`. Separate comparisons, property reads and unregistered calls are independent, so checks can include extra branches while retaining reachable ones.
+- `Switch` checks inline `Match` children in source order, including those in arrays, fragments and conditional expressions. The first match rules out later branches and `fallback`. Matches returned by variables or calls leave those branches open. A bare `when` means true. For `children` and supported `fallback` props, only the last explicit value is checked, including values in inline object spreads.
+- Solid `class` preserves literal `0` through branches and short circuits, ignores `__proto__` in arrays and does not infer a runtime zero for `a` in `a && "x"`.
+- Share unchanged subtrees when separating portals and enforce the branch limits before copying.
+- Fix JSX closing tags inside Astro attributes. `<Card children={v}/>` passes a prop and `<Card>{v}</Card>` supplies a slot. Correct checks for `0n`, single-space children, namespaced tags and optional map callbacks.
+- For safety, SpiraCSS limits how many combinations of conditions it explores. If there are too many, normal generation stops with `SOURCE_RELATION_UNRESOLVED` or `DYNAMIC_CLASS_UNRESOLVED`. Nesting beyond 256 levels, including arrays and fragments, triggers `MAX_DEPTH_EXCEEDED`.
+- Preserve attribute names and adjacent sibling syntax when formatting JSX or TSX. Solid adds `class` regardless of `htmlFormat.classAttribute`. Use the CLI's `--format` option to select the input format.
 
 ## 0.6.1
 

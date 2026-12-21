@@ -22,7 +22,15 @@ Not a better ruleset — a fundamentally different approach.
 
 ## Solid 2
 
-With SpiraCSS 0.7.0, set `jsx: { dialect: 'solid' }` in the Solid package's `spiracss.config.js`. The [HTML CLI](packages/html-cli/README.md), ESLint rule and VS Code generator share the same JSX analysis. Other JSX projects keep the default dialect. Both dialects check JSX in function children, including local arrays built with `push`. Even unused JSX in a callback is checked at the calling parent. Move unrelated helpers outside the callback. React DOM portals and Vue Teleport content need their own Block.
+With SpiraCSS 0.7.0, set `jsx: { dialect: 'solid' }` in the Solid package's `spiracss.config.js`. The [HTML CLI](packages/html-cli/README.md), ESLint rule and VS Code generator share the same JSX analysis. Other JSX projects keep the default dialect. React DOM portals and Vue Teleport content need their own Block.
+
+Write each Element directly under its intended parent. JSX children include fragments, arrays, `?:`, `&&`, `||`, `??`, inline function returns and JSX inside calls, including optional calls. A single same-scope `const x = <Item/>` can link through one direct `{x}` child. Reuse, aliases, data lookups such as `item.body`, calls to local renderers and values passed by `Show` or `For` do not establish a parent. Make shared UI a separate Block component. Even `describe(<div class="icon-box"/>)` places JSX at the call site. For text, use `describe(title)`.
+
+Wrap React `createPortal` and Solid `Portal` content in a separate Block. Split Vue `<Teleport :disabled="x">` into local and moved branches. Astro now parses closing tags inside JSX attributes. `<Card children={v}/>` passes a prop. Use `<Card>{v}</Card>` for a slot.
+
+For safety, SpiraCSS limits how many combinations of conditions it explores. If there are too many, normal generation stops with `SOURCE_RELATION_UNRESOLVED` or `DYNAMIC_CLASS_UNRESOLVED`. Nesting beyond 256 levels, including arrays and fragments, triggers `MAX_DEPTH_EXCEEDED`.
+
+For JSX or TSX on stdin, pass `--format jsx` or `--format tsx` to the formatter. It preserves existing attribute names and adds `class` in Solid mode regardless of `htmlFormat.classAttribute`.
 
 ## Companion Tool
 

@@ -7,14 +7,17 @@ import {
   composeClassAlternatives,
   combineGuards,
   conditionBranches,
+  guardKey,
   evaluateAttributeExpression,
   evaluateClassExpression,
   effectiveListProperties,
+  literalValue,
+  propertyKey,
   patternBindingNames,
   type ExpressionContext,
   type ExpressionNode
 } from '../expressions'
-import { SourceIndex, type SourceRange } from '../source'
+import { BranchBudgetError, createBranchBudget, SOURCE_BRANCH_LIMIT, SourceIndex, type SourceRange } from '../source'
 import type { Guard, MarkupAttribute, MarkupConfig, MarkupDocument, MarkupElement } from '../types'
 
 type Location = { start: { offset: number }; end: { offset: number }; source: string }
@@ -191,6 +194,21 @@ export function adaptVueDomAst(
     return { node, context }
   }
   let hasPortals = false
+  // Each parent condition converts the same source node again. Count the
+  // distinct inherited conditions before expanding another copy of its subtree.
+  const conditionsByNode = new WeakMap<VueNode, Set<string>>()
+  const stopExpansion = (error: BranchBudgetError) => {
+    if (document.generationBudgetExceeded) return
+    document.generationBudgetExceeded = true
+    document.issues.push({
+      code: 'SOURCE_RELATION_UNRESOLVED',
+      kind: 'unresolved',
+      message: error.message,
+      baseClass: '',
+      path: [],
+      range: error.range
+    })
+  }
   const children = (
     nodes: VueNode[],
     inherited: Guard,
@@ -199,7 +217,9 @@ export function adaptVueDomAst(
   ): MarkupElement[] => {
     const result: MarkupElement[] = []
     let remaining: Guard[] | undefined
+    let group: object | undefined
     for (const node of nodes) {
+      if (document.generationBudgetExceeded) break
       if (node.type !== 1) {
         if (node.type === 2 && node.content?.trim()) remaining = undefined
         continue
@@ -212,7 +232,10 @@ export function adaptVueDomAst(
         result.push(...convert(node, inherited, depth, shadowed))
         continue
       }
-      if (directive.name === 'if') remaining = [inherited]
+      if (directive.name === 'if') {
+        remaining = [inherited]
+        group = {}
+      }
       if (!remaining) {
         document.issues.push({
           code: 'SOURCE_RELATION_UNRESOLVED',
@@ -232,14 +255,33 @@ export function adaptVueDomAst(
       if (!directive.exp) continue
       const condition = expression(directive.exp, shadowed)
       const next: Guard[] = []
-      for (const guard of remaining)
-        for (const branch of conditionBranches(condition.node, condition.context)) {
-          const combined = combineGuards(guard, branch.guard)
-          if (!combined) continue
-          if (branch.when) result.push(...convert(node, combined, depth, shadowed))
-          else next.push(combined)
+      const budget = createBranchBudget(index, sourceRange(directive.loc), 'vue-if')
+      try {
+        const branches = conditionBranches(condition.node, condition.context)
+        const active: Guard[] = []
+        for (const guard of remaining)
+          for (const branch of branches) {
+            budget.pair()
+            const combined = combineGuards(guard, branch.guard)
+            if (!combined) continue
+            budget.emit(directive)
+            if (branch.when) active.push(combined)
+            else next.push(combined)
+          }
+        for (const guard of active) {
+          const elements = convert(node, guard, depth, shadowed)
+          for (const el of elements) {
+            if (elements.length === 1) el.exclusiveGroup = group
+            budget.emit(el.origin ?? el.openRange[0])
+            result.push(el)
+          }
         }
-      remaining = next
+        remaining = next
+      } catch (error) {
+        if (!(error instanceof BranchBudgetError)) throw error
+        stopExpansion(error)
+        remaining = undefined
+      }
     }
     return result
   }
@@ -258,6 +300,16 @@ export function adaptVueDomAst(
         range: sourceRange(node.loc)
       })
       return []
+    }
+    if (document.generationBudgetExceeded) return []
+    if (Object.keys(guard).length) {
+      let conditions = conditionsByNode.get(node)
+      if (!conditions) conditionsByNode.set(node, (conditions = new Set()))
+      conditions.add(guardKey(guard))
+      if (conditions.size > SOURCE_BRANCH_LIMIT) {
+        stopExpansion(new BranchBudgetError(sourceRange(node.loc), 'vue-if'))
+        return []
+      }
     }
     const shadowed = new Map(inheritedShadow)
     for (const name of node.bindings ?? []) shadowed.set(name, `vue@${node.loc.start.offset}:${name}`)
@@ -330,22 +382,14 @@ export function adaptVueDomAst(
         .map((property) => [property, property.exp && expression(property.exp, shadowed)] as const)
     )
     for (const [property, value] of wholeBindings)
-      if (
-        value &&
-        (value.node.type === 'NullLiteral' ||
-          (value.node.type === 'Literal' && value.node.value === null) ||
-          (value.node.type === 'Identifier' &&
-            value.node.name === 'undefined' &&
-            value.context.isUnbound?.('undefined')))
-      )
-        wholeBindings.delete(property)
+      if (value && literalValue(value.node, value.context) === null) wholeBindings.delete(property)
     const mayContributeClass = (property: VueProperty) => {
       const value = wholeBindings.get(property)
       const properties = value?.node ? effectiveListProperties(value.node) : undefined
       return (
         !properties ||
         properties.some((prop) => {
-          const raw = prop.key?.name ?? prop.key?.value
+          const raw = propertyKey(prop)
           return typeof raw === 'string' && keyOf(raw) === 'class'
         })
       )
@@ -412,7 +456,7 @@ export function adaptVueDomAst(
         const properties = value?.node ? effectiveListProperties(value.node) : undefined
         if (properties && value) {
           for (const prop of properties) {
-            const raw = prop.key?.name ?? prop.key?.value
+            const raw = propertyKey(prop)
             if (typeof raw !== 'string' || !scalarKeys.has(keyOf(raw))) continue
             addAttribute(raw, {
               value: '',

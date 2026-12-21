@@ -52,9 +52,19 @@ export type MarkupAttribute = {
   present?: boolean
   winnerUnknown?: boolean
 }
+export type ChoiceArm = { guard?: Guard; failDelta?: Guard; children: MarkupElement[] }
 export type MarkupElement = {
+  arms?: ChoiceArm[]
+  issue?: HtmlLintIssue
+  sequence?: string
+  exclusiveGroup?: object
+  placement?: boolean
+  /** Original element shared by guarded and detached occurrences. */
+  origin?: MarkupElement
   portal?: boolean
   detached?: boolean
+  /** JSX in a non-rendering expression is checked locally and generates no stylesheet. */
+  validationOnly?: boolean
   tag: string
   range: SourceRange
   openRange: SourceRange
@@ -73,6 +83,7 @@ export type MarkupElement = {
 }
 export type MarkupDocument = {
   generationUnresolved?: boolean
+  generationBudgetExceeded?: boolean
   roots: MarkupElement[]
   issues: HtmlLintIssue[]
   index: SourceIndex

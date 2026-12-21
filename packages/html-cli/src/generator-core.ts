@@ -12,8 +12,8 @@ import { completeDiagnostic } from './markup/repair'
 import { SourceIndex } from './markup/source'
 import { aggregateComponents as dedup } from './generate/aggregate'
 import type { MarkupDocument, MarkupElement } from './markup/types'
-import { combineGuards } from './markup/expressions'
-import type { Guard } from './markup/types'
+import { compatibleGuards } from './markup/expressions'
+import { GuardTrail, ContextMemo } from './markup/placement'
 
 import {
   type JsxClassBindingOptions,
@@ -902,6 +902,7 @@ export type HtmlTargetPath = Array<{
 }>
 
 export interface ComponentStructure {
+  origins?: number[]
   baseClass: string
   isIndependent: boolean
   modifiers: string[]
@@ -2537,31 +2538,34 @@ function block(
   return buf.join('\n').trimEnd()
 }
 
+function parentRelComment(
+  parent: ComponentStructure,
+  childFileCase: FileNameCase,
+  parentRootFileBase?: string
+): string {
+  const target = parentRootFileBase
+    ? `../${parentRootFileBase}`
+    : parent.isRoot
+      ? `../${camelize(parent.baseClass)}`
+      : formatFileBase(parent.baseClass, childFileCase)
+  return `// @rel/${target}.scss`
+}
+
 function scssContent(
   c: ComponentStructure,
-  parent: ComponentStructure | undefined,
   hint: string,
   opts: GeneratorOptions,
   policy: NormalizedSelectorPolicy,
   external: NormalizedExternalOptions,
   childFileCase: FileNameCase,
-  parentRootFileBase?: string
+  parentRels: Set<string>
 ): string {
   const { globalScssModule, pageEntryPrefix, layoutMixins, childScssDir } = opts
 
+  const relHeader = parentRels.size ? [...parentRels].join('\n') : '// @rel/(parent-block).scss'
   const header = c.isRoot
     ? `@use '${globalScssModule}' as *;\n@use 'sass:meta';\n\n// ${pageEntryPrefix}/${hint}\n\n`
-    : `@use '${globalScssModule}' as *;\n\n${
-        parent
-          ? `// @rel/${
-              parentRootFileBase
-                ? `../${parentRootFileBase}`
-                : parent.isRoot
-                  ? `../${camelize(parent.baseClass)}`
-                  : formatFileBase(parent.baseClass, childFileCase)
-            }.scss\n\n`
-          : '// @rel/(parent-block).scss\n\n'
-      }`
+    : `@use '${globalScssModule}' as *;\n\n${relHeader}\n\n`
 
   const configuredRootStyle = opts.scssRootStyle ?? 'scope-explicit'
   if (!['class', 'scope', 'scope-explicit'].includes(configuredRootStyle)) {
@@ -2669,6 +2673,32 @@ function renderGeneratedTrees(
     return out
   }
 
+  // Group before rendering: each use may expose different guarded children.
+  // Keep unrelated declarations separate for the existing path collision check.
+  type Entry = { path: string; comp: ComponentStructure; hint: string; parentRels: Set<string> }
+  const entries: Entry[] = []
+  const byDeclaration = new Map<string, Entry>()
+  const emitOrMerge = (
+    path: string,
+    comp: ComponentStructure,
+    parent: ComponentStructure | undefined,
+    hint: string,
+    parentRootFileBase?: string
+  ) => {
+    const key = comp.origins?.length
+      ? JSON.stringify([path, Boolean(comp.isRoot), comp.baseClass, comp.origins])
+      : undefined
+    let entry = key && byDeclaration.get(key)
+    if (entry) {
+      entry.comp = dedup([entry.comp, comp])[0]
+    } else {
+      entry = { path, comp, hint, parentRels: new Set() }
+      entries.push(entry)
+      if (key) byDeclaration.set(key, entry)
+    }
+    if (parent && !comp.isRoot) entry.parentRels.add(parentRelComment(parent, childFileCase, parentRootFileBase))
+  }
+
   const emitComponents = (
     comp: ComponentStructure,
     parent: ComponentStructure | undefined,
@@ -2679,10 +2709,7 @@ function renderGeneratedTrees(
       const relPath = `${childDir}/${childFileBase}.scss`
       const parentRootFileBase = parent.isRoot ? rootFileBase : undefined
       // parent always exists, so hint is unused (pass empty string just in case)
-      results.push({
-        path: relPath,
-        content: scssContent(comp, parent, '', opts, policy, external, childFileCase, parentRootFileBase)
-      })
+      emitOrMerge(relPath, comp, parent, '', parentRootFileBase)
     }
     for (const ch of comp.independentChildren) {
       emitComponents(ch, comp, rootFileBase)
@@ -2696,10 +2723,7 @@ function renderGeneratedTrees(
     const rootFile = isRootMode ? `${rootFileBase}.scss` : `${childDir}/${rootFileBase}.scss`
     // When isRootMode, the parent file is typically a page entry like index.scss.
     const pageEntryHint = isRootMode ? 'index.scss' : 'page-entry.scss'
-    results.push({
-      path: rootFile,
-      content: scssContent(tree, undefined, pageEntryHint, opts, policy, external, childFileCase)
-    })
+    emitOrMerge(rootFile, tree, undefined, pageEntryHint)
 
     if (!isRootMode) {
       uses.add(`@use '${rootFileBase}';`)
@@ -2707,6 +2731,10 @@ function renderGeneratedTrees(
     gatherIndependent(tree).forEach((f) => uses.add(`@use '${f.replace(/\.scss$/, '')}';`))
 
     emitComponents(tree, tree, rootFileBase)
+  }
+
+  for (const { path, comp, hint, parentRels } of entries) {
+    results.push({ path, content: scssContent(comp, hint, opts, policy, external, childFileCase, parentRels) })
   }
 
   if (uses.size > 0) {
@@ -2724,21 +2752,39 @@ function renderGeneratedTrees(
 /** Host bridge: generate from the very document that was source-linted. */
 function markupRootTrees(document: MarkupDocument, opts: GeneratorOptions): ComponentStructure[] {
   const rules = createMarkupRuleContext(opts)
-  const visits = new Map<MarkupElement, number>()
-  const collect = (element: MarkupElement, inherited: Guard, depth: number, viaDeep = false): ComponentStructure[] => {
-    document.index.metrics.generationVisits += 1
-    const count = (visits.get(element) ?? 0) + 1
-    visits.set(element, count)
-    if (count > 256) throw new Error('Conditional generation reached its implementation safety budget.')
+  const trail = new GuardTrail(document.index)
+  const memo = new ContextMemo<ComponentStructure[]>(trail)
+  const sideRoots: ComponentStructure[] = []
+  function collect(element: MarkupElement, depth: number, viaDeep = false): ComponentStructure[] {
+    if (element.validationOnly || element.issue || DOCUMENT_METADATA_TAGS.has(element.tag)) return []
     if (depth > MAX_DEPTH) throw new Error(depthExceededIssue(depth).message)
-    const outerGuard = combineGuards(inherited, element.guard ?? {})
-    if (!outerGuard) return []
-    if (DOCUMENT_METADATA_TAGS.has(element.tag)) return []
-    const result: ComponentStructure[] = []
-    const reachable = element.classes.flatMap((alternative) => {
-      const guard = combineGuards(outerGuard, alternative.guard)
-      return guard ? [{ alternative, guard }] : []
+    const mark = trail.chain
+    if (!trail.push(element.guard)) return []
+    const result = element.placement
+      ? expand(element, depth, viaDeep)
+      : memo.get(element, (viaDeep ? 'd' : '') + (depth ? 'n' : 'r'), () => build(element, depth, viaDeep))
+    trail.rewind(mark)
+    return result
+  }
+  function expand(element: MarkupElement, depth: number, viaDeep: boolean) {
+    document.index.metrics.generationVisits++
+    const independent = element.detached || element.portal
+    const values: ComponentStructure[] = []
+    trail.arms(element, (children) => {
+      for (const child of children) values.push(...collect(child, depth, independent ? false : viaDeep))
     })
+    if (independent && depth) {
+      sideRoots.push(...values)
+      return []
+    }
+    return values
+  }
+  function build(element: MarkupElement, depth: number, viaDeep: boolean) {
+    document.index.metrics.generationVisits++
+    const result: ComponentStructure[] = []
+    const reachable = element.classes
+      .filter((a) => trail.allows(a.guard))
+      .map((alternative) => ({ alternative, guard: alternative.guard }))
     const first = reachable[0]?.alternative
     const invariant =
       first &&
@@ -2750,15 +2796,16 @@ function markupRootTrees(document: MarkupDocument, opts: GeneratorOptions): Comp
     const groups = invariant ? [reachable] : reachable.map((alternative) => [alternative])
     for (const group of groups) {
       const { alternative } = group[0]
-      const guard = invariant ? outerGuard : group[0].guard
+      const mark = trail.chain
+      if (!invariant) trail.push(group[0].guard)
       const [base] = alternative.tokens
       const modifiers =
         group.length === 1
           ? alternative.tokens.slice(1).map((token) => token.value)
           : [...new Set(group.flatMap(({ alternative }) => alternative.tokens.slice(1).map((token) => token.value)))]
       if (!base) {
-        for (const child of element.children)
-          result.push(...collect(child, guard, depth + (element.implicit ? 0 : 1), true))
+        for (const child of element.children) result.push(...collect(child, depth + (element.implicit ? 0 : 1), true))
+        trail.rewind(mark)
         continue
       }
       const selectors = { variantAttributes: [] as AttributeSelector[], stateAttributes: [] as AttributeSelector[] }
@@ -2766,7 +2813,11 @@ function markupRootTrees(document: MarkupDocument, opts: GeneratorOptions): Comp
       for (const attribute of effective.values()) {
         const values = attribute.alternatives ?? [{ value: attribute.value, guard: {}, range: attribute.valueRange }]
         for (const value of values) {
-          if (!group.some((entry) => combineGuards(entry.guard, value.guard))) continue
+          if (
+            !trail.allows(value.guard) ||
+            !group.some((entry) => compatibleGuards(value.guard, entry.guard, document.index))
+          )
+            continue
           for (const literal of value.value !== undefined ? [value.value] : (value.generationValues ?? [])) {
             const selected = rules.attributes({ [attribute.name]: literal })
             selectors.variantAttributes.push(...selected.variantAttributes)
@@ -2774,8 +2825,10 @@ function markupRootTrees(document: MarkupDocument, opts: GeneratorOptions): Comp
           }
         }
       }
-      const children = dedup(element.children.flatMap((child) => collect(child, guard, depth + 1)))
+      const children = element.children.flatMap((child) => collect(child, depth + 1))
+      trail.rewind(mark)
       result.push({
+        origins: [element.openRange[0]],
         baseClass: base.value,
         isIndependent: rules.classify(base.value) === 'block',
         modifiers,
@@ -2789,9 +2842,10 @@ function markupRootTrees(document: MarkupDocument, opts: GeneratorOptions): Comp
         targetPath: element.targetPath
       })
     }
-    return dedup(result)
+    return result
   }
-  return document.roots.flatMap((element) => collect(element, {}, 0)).filter((tree) => tree.isIndependent)
+  const roots = document.roots.flatMap((element) => collect(element, 0))
+  return [...roots, ...sideRoots].filter((tree) => tree.isIndependent)
 }
 
 export function summarizeMarkupRootBlocks(document: MarkupDocument, opts: GeneratorOptions): RootBlockSummary[] {
@@ -2806,6 +2860,10 @@ export function generateFromMarkupDocument(
   isRootMode: boolean,
   opts: GeneratorOptions
 ): GeneratedFile[] {
+  if (document.issues.some((issue) => issue.code === 'MAX_DEPTH_EXCEEDED'))
+    throw new Error(depthExceededIssue(MAX_DEPTH + 1).message)
+  if (document.generationBudgetExceeded)
+    throw new Error('Conditional generation reached its implementation safety budget.')
   if (document.generationUnresolved)
     throw new Error('Resolve the unverified original source boundaries before generation.')
   const roots = dedup(markupRootTrees(document, opts))

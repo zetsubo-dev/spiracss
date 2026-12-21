@@ -362,6 +362,7 @@ suite('SpiraCSS HTML to SCSS Extension Test Suite', () => {
             ['CLASSLESS_TAG_NOT_ALLOWED', '<li/>'],
             ['ELEMENT_PARENT_OF_BLOCK', 'n-box'],
             ['CLASSLESS_TAG_NOT_ALLOWED', '<span/>'],
+            ...(command.endsWith('Root') ? [['ROOT_NOT_BLOCK', 'entry']] : []),
             ['ELEMENT_WITHOUT_BLOCK_ANCESTOR', 'entry']
           ].map(([code, value]) => [
             code,

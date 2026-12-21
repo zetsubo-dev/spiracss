@@ -27,7 +27,21 @@ This extension is designed to be used with the [SpiraCSS Design Principles](http
 
 ## Solid 2
 
-In 0.7.0, set `jsx: { dialect: 'solid' }` in the workspace folder's `spiracss.config.js` for Solid 2. Select the imports along with the JSX when aliases or namespace imports determine placement. The extension checks the selected source. You can select adjacent JSX or TSX siblings together. Placeholder insertion leaves JSX unchanged if the syntax tree would change beyond adding class attributes.
+In 0.7.0, set `jsx: { dialect: 'solid' }` in the workspace folder's `spiracss.config.js` for Solid 2. Select the imports along with the JSX when aliases or namespace imports determine placement. The extension checks the selected source. You can select adjacent JSX or TSX siblings together. Placeholder insertion leaves JSX unchanged if the syntax tree would change beyond adding class attributes. Solid always inserts `class`.
+
+For Solid 2, set `jsx: { dialect: 'solid' }` in `spiracss.config.js`. Only `class` counts. Nested arrays and objects assign keys in order. A later `false` removes the matching key. SpiraCSS recognizes `For`, `Repeat`, `Show`, `Switch`, `Match`, `Loading`, `Errored`, `Reveal`, `NoHydration` and `Hydration` without adding a DOM level. For an unkeyed list, use `For` with `keyed={false}`. A supported `fallback` shares the parent. `Switch` checks inline `Match` children in source order, including those in arrays, fragments and conditional expressions. The first match rules out later branches and `fallback`. Matches returned by variables or calls leave those branches open. A bare `when` means true. For `children` and supported `fallback` props, only the last explicit value is checked, including values in inline object spreads. Recognized accessors, including local signal and memo getters, can share a condition across `on()` and `on?.()`. Give `Dynamic` a static tag or a class.
+
+SpiraCSS skips statically dead branches and contradictions on the same unchanged binding or registered zero-argument accessor in children, props and local checks, including `Dynamic` and `For`. Separate comparisons, property reads and unregistered calls are independent, so checks can include extra branches while retaining reachable ones.
+
+Solid `class` preserves literal `0` through branches and short circuits, ignores `__proto__` in arrays and does not infer a runtime zero for `a` in `a && "x"`.
+
+Write each Element directly under its intended parent. JSX children include fragments, arrays, `?:`, `&&`, `||`, `??`, inline function returns and JSX inside calls, including optional calls. A single same-scope `const x = <Item/>` can link through one direct `{x}` child. Reuse, aliases, data lookups such as `item.body`, calls to local renderers and values passed by `Show` or `For` do not establish a parent. Make shared UI a separate Block component. Even `describe(<div class="icon-box"/>)` places JSX at the call site. For text, use `describe(title)`.
+
+Wrap React `createPortal` and Solid `Portal` content in a separate Block. Split Vue `<Teleport :disabled="x">` into local and moved branches. Astro now parses closing tags inside JSX attributes. `<Card children={v}/>` passes a prop. Use `<Card>{v}</Card>` for a slot.
+
+For safety, SpiraCSS limits how many combinations of conditions it explores. If there are too many, normal generation stops with `SOURCE_RELATION_UNRESOLVED` or `DYNAMIC_CLASS_UNRESOLVED`. Nesting beyond 256 levels, including arrays and fragments, triggers `MAX_DEPTH_EXCEEDED`.
+
+For JSX or TSX on stdin, pass `--format jsx` or `--format tsx` to the formatter. It preserves existing attribute names and adds `class` in Solid mode regardless of `htmlFormat.classAttribute`.
 
 ## Source-aware validation in 0.6.0
 

@@ -21,6 +21,7 @@ pnpm-lock.yaml
 esbuild.js
 tsconfig.json
 eslint.config.mjs
+spiracss.config.js
 .node-version
 AGENTS.md
 DEV.md

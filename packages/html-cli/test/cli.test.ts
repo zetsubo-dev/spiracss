@@ -45,6 +45,29 @@ describe('CLI config safety contract', () => {
     await fsp.rm(projectDir, { recursive: true, force: true })
   })
 
+  it('checks Switch depth in a fresh TSX parser process', async function () {
+    this.timeout(15000)
+    const file = path.join(projectDir, 'switch.tsx')
+    const leaf = '<div class="b-box"/>'
+    for (const n of [250, 256, 257]) {
+      const source =
+        'import {Switch,Match} from "solid-js";<Switch>{' +
+        '(a?'.repeat(n - 3) +
+        '<Match when>' +
+        leaf +
+        '</Match>' +
+        ':null)'.repeat(n - 3) +
+        '}</Switch>'
+      await fsp.writeFile(file, source)
+      const result = runTsCli(lintSource, ['--root', '--allow-provisional', '--json', file], projectDir)
+      const at = source.indexOf(leaf)
+      assert.deepEqual(
+        JSON.parse(result.stdout).errors.map(({ code, range }: { code: string; range: number[] }) => [code, range]),
+        n === 257 ? [['MAX_DEPTH_EXCEEDED', [at, at + leaf.length]]] : []
+      )
+    }
+  })
+
   it('rejects ambiguous or unknown CLI arguments', function () {
     this.timeout(15000)
     const cases = [
@@ -148,7 +171,8 @@ describe('CLI config safety contract', () => {
     assert.deepStrictEqual(output.files, [])
   })
 
-  it('config blocking takes precedence over input file errors', () => {
+  it('config blocking takes precedence over input file errors', function () {
+    this.timeout(15000)
     const missingInput = path.join(projectDir, 'does-not-exist.html')
     const result = runTsCli(lintSource, ['--root', '--json', missingInput], projectDir)
     assert.strictEqual(result.status, 1)

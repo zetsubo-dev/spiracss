@@ -171,6 +171,9 @@ function skipBlockComment(input: string, start: number): number {
 }
 
 function canStartRegexLiteral(input: string, start: number): boolean {
+  // Prefer a JSX end tag (including </>) only when the name ends in ">".
+  // Comparisons such as n</[}]/.test(s) still need the whole regex skipped.
+  if (input[start - 1] === '<' && /^[\p{ID_Continue}$.:\u200C\u200D-]*\s*>/u.test(input.slice(start + 1))) return false
   let i = start - 1
   while (i >= 0 && isWhitespace(input[i])) i -= 1
   if (i < 0) return true

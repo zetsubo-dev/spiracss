@@ -1,3 +1,5 @@
+import { resolveProjectOptions } from '../src/config-options'
+import { generateFromMarkupDocument } from '../src/generator-core'
 import assert from 'assert'
 import { describe, it } from 'mocha'
 import { ESLint } from 'eslint'
@@ -145,4 +147,51 @@ describe('Astro scope, original mapping and relation boundaries', () => {
     assert.strictEqual(result.native.coverage.elements, 2)
     assert.strictEqual(result.native.coverage.outOfScope, 0)
   })
+})
+
+describe('Astro JSX closing tags in attributes', () => {
+  const tip = '<Tip content={<div class="t-box">LEAF</div>}/>'
+  const link = '<a class="link">LEAF</a>'
+  for (const [name, view] of [
+    ['alternate', `xs.map(x=>c(1)?${link}:${tip})`],
+    ['consequent', `xs.map(x=>c(1)?${tip}:${link})`],
+    ['nested callback', `xs.map(g=><Card>{xs.map(x=>c(1)?${link}:${tip})}</Card>)`]
+  ]) {
+    it(`preserves the attribute and child paths in the ${name}`, async () => {
+      const render = (leaf: string) => `<div class="a-box">{${view.replaceAll('LEAF', leaf)}}</div>`
+      const source = render('<b class="name"/>')
+      const clean = await both(source)
+      parity(source, clean)
+      assert.deepStrictEqual(clean.native.errors, [])
+      const parser = (await loadMarkupParsers(['astro'])).astro!
+      assert.ok(parser.available)
+      const config = resolveProjectOptions({})
+      const files = generateFromMarkupDocument(parser.parse(source, 'root', config), '/test', true, config)
+      assert.match(
+        files.find((f) => f.path === 'a-box.scss')!.content.replace(/\/\/[^\n]*/g, ''),
+        /> \.link\s*\{\s*> \.name/
+      )
+      assert.match(files.find((f) => f.path === 't-box.scss')!.content, /> \.name/)
+      const invalid = render('<div class="node-box"/>')
+      const violation = await both(invalid)
+      parity(invalid, violation)
+      assert.deepStrictEqual(
+        violation.native.errors.map((e) => [e.code, ...e.path]),
+        [['ELEMENT_PARENT_OF_BLOCK', 'a-box', 'link', 'node-box']]
+      )
+    })
+  }
+  for (const content of [
+    '<><div class="t-box"/></>',
+    '<Card header={<div class="h-box">{v}</div>}>{w}</Card>',
+    '<div class="t-box"/>',
+    '<div class="t-box"><p class="a">/home</p>{v}</div>'
+  ]) {
+    it(`accepts ${content}`, async () => {
+      const source = `<div class="a-box"><Tip content={${content}}/></div>`
+      const r = await both(source)
+      parity(source, r)
+      assert.deepStrictEqual(r.native.errors, [])
+    })
+  }
 })

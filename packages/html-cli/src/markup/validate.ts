@@ -13,7 +13,9 @@ import type {
   MarkupElement,
   MarkupLintResult
 } from './types'
-import { combineGuards } from './expressions'
+import { combineGuards, coexistingRoot } from './expressions'
+import { BranchBudgetError } from './source'
+import { GuardTrail, ContextMemo, pathArray, rootConflict, type GuardChain, type PathChain } from './placement'
 import type { Guard } from './types'
 import { isBlockingMarkupIssue } from './failures'
 
@@ -51,17 +53,11 @@ export function validateMarkup(
       if (METADATA.has(node.tag)) return []
       return node.implicit || SHELL.has(node.tag) ? rootsForCount(node.children) : [node]
     })
-  const countRoots = rootsForCount(document.roots)
+  const usesChoices = document.checkRootCount !== false && document.roots.some((x) => x.placement)
+  const countRoots = document.checkRootCount === false ? [] : rootsForCount(document.roots)
   const rootUnits = new Set(countRoots)
-  if (document.checkRootCount !== false && mode === 'root' && countRoots.length > 1) {
-    let coexisting: MarkupElement | undefined
-    for (let left = 0; left < countRoots.length && !coexisting; left += 1)
-      for (let right = left + 1; right < countRoots.length; right += 1) {
-        if (combineGuards(countRoots[left].guard ?? {}, countRoots[right].guard ?? {})) {
-          coexisting = countRoots[right]
-          break
-        }
-      }
+  if (document.checkRootCount !== false && mode === 'root' && !usesChoices && countRoots.length > 1) {
+    const coexisting = coexistingRoot(countRoots, index)
     if (coexisting)
       errors.push({
         code: 'MULTIPLE_ROOT_ELEMENTS',
@@ -84,59 +80,117 @@ export function validateMarkup(
     parent: ComponentStructure | null
     ancestor: ComponentStructure | null
     depth: number
-    path: string[]
+    path?: PathChain
     classlessSuppressed: boolean
-    guard: Guard
+    guard?: Guard
+    top: boolean
+    destination: boolean
     ancestorUnknown: boolean
     parentUnknown: boolean
   }
   const counted = new Set<string>()
   const slots = new Set<number>()
   const generationUnenumeratedSites = new Set<string>()
-  const stateCounts = new Map<MarkupElement, number>()
-  const stack: Frame[] = document.roots
-    .map((element) => ({
-      element,
-      parent: null,
-      ancestor: null,
-      depth: 0,
-      path: [],
-      classlessSuppressed: false,
-      guard: {},
-      ancestorUnknown: false,
-      parentUnknown: false
-    }))
-    .reverse()
-  while (stack.length) {
-    const frame = stack.pop()!
-    index.metrics.validationFrames += 1
-    const { element, parent, ancestor, depth } = frame
-    if (METADATA.has(element.tag)) continue
-    const states = (stateCounts.get(element) ?? 0) + 1
-    stateCounts.set(element, states)
-    if (states > 256) {
-      if (states === 257)
-        errors.push({
-          code: 'SOURCE_RELATION_UNRESOLVED',
-          kind: 'unresolved',
-          message: 'Conditional relation analysis reached its implementation safety budget.',
-          baseClass: '',
-          path: frame.path,
-          range: element.openRange
-        })
-      continue
+  const trail = new GuardTrail(index)
+  const seen = new ContextMemo<{ visited: boolean }>(trail)
+  const paths = new Map<string, PathChain>()
+  const extend = (parent: PathChain | undefined, base: string) => {
+    const key = (parent?.id ?? 0) + ':' + base
+    let path = paths.get(key)
+    if (!path) paths.set(key, (path = { parent, base, id: paths.size + 1 }))
+    return path
+  }
+  type StateFrame = Omit<Frame, 'element'>
+  const initial: StateFrame = {
+    parent: null,
+    ancestor: null,
+    depth: 0,
+    classlessSuppressed: false,
+    ancestorUnknown: false,
+    parentUnknown: false,
+    top: true,
+    destination: false
+  }
+  type Roots = (GuardChain | undefined)[]
+  function descend(element: MarkupElement, state: StateFrame): Roots {
+    const mark = trail.chain
+    if (!trail.push(element.guard)) return []
+    const roots = visit(element, state)
+    trail.rewind(mark)
+    return roots
+  }
+  function visit(element: MarkupElement, state: StateFrame): Roots {
+    index.metrics.validationFrames++
+    if (METADATA.has(element.tag))
+      return state.top && element.rootRule && document.checkRootCount === false ? [trail.chain] : []
+    if (element.placement) {
+      if (element.issue) {
+        errors.push({ ...element.issue, condition: trail.condition({}) })
+        return []
+      }
+      const reset = element.detached || element.portal
+      const next = reset
+        ? {
+            ...initial,
+            depth: state.depth,
+            ancestorUnknown: true,
+            destination: !!element.portal,
+            top: !!element.portal && state.top
+          }
+        : element.ancestryUnknown
+          ? { ...state, ancestorUnknown: true }
+          : state
+      const result: Roots = []
+      trail.arms(element, (children) => {
+        const groups: Roots[] = []
+        for (const child of children) {
+          const roots = descend(child, next)
+          if (next.top && roots.length) {
+            if (element.sequence) groups.push(roots)
+            result.push(...roots)
+          }
+        }
+        if (groups.length > 1 && rootConflict(trail, groups))
+          errors.push({
+            code: 'MULTIPLE_ROOT_ELEMENTS',
+            message: element.sequence!,
+            baseClass: '',
+            path: [],
+            range: element.range,
+            condition: trail.condition({})
+          })
+      })
+      return result
     }
+    const frame = state
+    const { parent, ancestor, depth } = frame
     if (depth > 256) {
       errors.push({
         code: 'MAX_DEPTH_EXCEEDED',
-        message:
-          'Source traversal exceeded the implementation safety limit of 256 nested elements; this is not an HTML design-depth rule.',
+        message: 'Source traversal exceeded the implementation safety limit of 256 nested elements.',
         baseClass: '',
-        path: frame.path,
+        path: pathArray(frame.path),
         range: element.openRange
       })
-      continue
+      return []
     }
+    const relationUnknown = element.relationUnknown ?? (frame.destination ? element.openRange : undefined)
+    const contextKey = [
+      parent?.baseClass,
+      ancestor?.baseClass,
+      frame.path?.id,
+      frame.classlessSuppressed,
+      frame.ancestorUnknown,
+      frame.parentUnknown,
+      element.rootRule,
+      element.ancestryUnknown,
+      relationUnknown?.[0],
+      element.detached,
+      frame.top
+    ].join('|')
+    const entry = seen.get(element, contextKey, () => ({ visited: false }))
+    if (entry.visited) return frame.top ? [trail.chain] : []
+    entry.visited = true
     const occurrence = `${element.openRange[0]}:${element.openRange[1]}`
     if (!element.implicit && !counted.has(occurrence)) {
       elements += 1
@@ -154,6 +208,12 @@ export function validateMarkup(
       (!element.namespace || element.namespace === 'http://www.w3.org/1999/xhtml') &&
       element.classes.some((value) => !value.tokens.length && !value.unresolved && !value.ownerUnknown)
     for (const attribute of element.attributes) {
+      const reserved =
+        rules.policy.variant.dataKeys.includes(attribute.name) ||
+        attribute.name === rules.policy.state.dataKey ||
+        rules.policy.state.ariaKeys.includes(attribute.name) ||
+        (needsInputType && attribute.name === 'type')
+      if (!reserved) continue
       if (!attribute.alternatives) {
         for (const state of alternatives) {
           state.attributes = [...state.attributes.filter((existing) => existing.name !== attribute.name), attribute]
@@ -161,16 +221,10 @@ export function validateMarkup(
         }
         continue
       }
-      const reserved =
-        rules.policy.variant.dataKeys.includes(attribute.name) ||
-        attribute.name === rules.policy.state.dataKey ||
-        rules.policy.state.ariaKeys.includes(attribute.name) ||
-        (needsInputType && attribute.name === 'type')
-      if (!reserved) continue
       const next: State[] = []
       for (const state of alternatives)
         for (const value of attribute.alternatives) {
-          const guard = combineGuards(state.alternative.guard, value.guard)
+          const guard = combineGuards(state.alternative.guard, value.guard, index)
           if (!guard) continue
           const resolved = {
             ...attribute,
@@ -197,17 +251,15 @@ export function validateMarkup(
           kind: 'unresolved',
           message: 'Attribute alternative analysis reached its implementation safety budget.',
           baseClass: '',
-          path: frame.path,
+          path: pathArray(frame.path),
           range: attribute.range
         })
     }
-    const inherited = combineGuards(frame.guard, element.guard ?? {})
-    if (!inherited) continue
     const descendants: Array<Omit<Frame, 'element'>> = []
     for (const state of alternatives) {
       const alternative = state.alternative
-      const guard = combineGuards(inherited, alternative.guard)
-      if (!guard) continue
+      const guard = alternative.guard
+      if (!trail.allows(guard)) continue
       const tokens = alternative.tokens
       const values = Object.fromEntries(
         state.attributes
@@ -230,7 +282,11 @@ export function validateMarkup(
         elementTag: element.tag,
         targetPath
       }
-      const root = mode === 'root' && rootUnits.has(element) && element.rootRule !== false
+      const root =
+        mode === 'root' &&
+        frame.top &&
+        (rootUnits.has(element) || element.rootRule === true) &&
+        element.rootRule !== false
       const unresolved = alternative.unresolved
       const ownerUnknown = Boolean(alternative.ownerUnknown || (unresolved && !base))
       if (unresolved && (!element.component || alternative.jsxList === 'solid'))
@@ -243,7 +299,7 @@ export function validateMarkup(
               ? " For Solid 2, set jsx.dialect to 'solid' in spiracss.config.js."
               : ''),
           baseClass: base || element.tag,
-          path: frame.path,
+          path: pathArray(frame.path),
           range: unresolved
         })
       for (const attribute of state.unknown) {
@@ -265,7 +321,7 @@ export function validateMarkup(
             message: `The configured selectorPolicy value of attribute "${attribute.name}" cannot be established statically.`,
             reason: 'The effective selectorPolicy attribute needs static presence, value or provenance evidence.',
             baseClass: base,
-            path: frame.path,
+            path: pathArray(frame.path),
             range: attribute.valueRange,
             repair: {
               conditions: [
@@ -279,19 +335,19 @@ export function validateMarkup(
         }
       }
       if (base) {
-        for (const issue of rules.validate(node, parent, ancestor, element.rootRule ?? root)) {
+        for (const issue of rules.validate(node, parent, ancestor, frame.top && (element.rootRule ?? root))) {
           if (alternative.ownerUnknown && !issue.attributeName) continue
           if (element.htmlRecovery && RELATIONS.has(issue.code)) continue
           if (issue.code === 'ELEMENT_PARENT_OF_BLOCK' && frame.parentUnknown) continue
           if (element.component && RELATIONS.has(issue.code)) continue
-          if (issue.code === 'ROOT_NOT_BLOCK' && element.relationUnknown && rules.classify(base) === 'element') continue
+          if (issue.code === 'ROOT_NOT_BLOCK' && relationUnknown && rules.classify(base) === 'element') continue
           if (issue.code === 'ELEMENT_WITHOUT_BLOCK_ANCESTOR' && (element.ancestryUnknown ?? frame.ancestorUnknown))
             continue
           if (
             RELATIONS.has(issue.code) &&
             alternative.correlationUnknown &&
-            Object.keys(frame.guard).length &&
-            Object.keys(alternative.guard).some((key) => !(key in frame.guard))
+            trail.chain &&
+            Object.keys(alternative.guard).some((key) => !trail.has(key))
           ) {
             issue.code = 'SOURCE_RELATION_UNRESOLVED'
             issue.kind = 'unresolved'
@@ -321,7 +377,7 @@ export function validateMarkup(
             issue.reason =
               'The reserved selectorPolicy attribute is certainly present, but its producing attribute is not unique under the current static evidence.'
           } else issue.range = attribute ? (attributeValueIssue ? attribute.valueRange : attribute.range) : token.range
-          issue.path = [...frame.path, base]
+          issue.path = [...pathArray(frame.path), base]
           errors.push(issue)
         }
         if (
@@ -335,7 +391,7 @@ export function validateMarkup(
             message:
               'The nearest style-owning parent or Block ancestor may be supplied by an unknown attribute transfer.',
             baseClass: base,
-            path: [...frame.path, base],
+            path: [...pathArray(frame.path), base],
             range: tokens[0].range
           })
       } else if (
@@ -350,7 +406,7 @@ export function validateMarkup(
             code: 'INVALID_BASE_CLASS',
             message: 'Root element does not have a class base.',
             baseClass: '',
-            path: frame.path,
+            path: pathArray(frame.path),
             range: element.openRange
           })
         const checkNamespace =
@@ -377,7 +433,7 @@ export function validateMarkup(
                   reason:
                     'Static evidence or the intended hidden/non-hidden input type is needed before deciding this exception.',
                   baseClass: element.tag,
-                  path: frame.path,
+                  path: pathArray(frame.path),
                   range: unknownType.valueRange,
                   repair: {
                     conditions: [
@@ -391,7 +447,7 @@ export function validateMarkup(
                   code: 'CLASSLESS_TAG_NOT_ALLOWED',
                   message: `Source tag <${element.tag}> has no style-owning class.`,
                   baseClass: element.tag,
-                  path: frame.path,
+                  path: pathArray(frame.path),
                   range: element.openRange
                 }
           )
@@ -400,27 +456,27 @@ export function validateMarkup(
       const nextParent = base && !element.component && !ownerUnknown ? node : parent
       const nextAncestor =
         base && !element.component && !ownerUnknown && rules.classify(base) === 'block' ? node : ancestor
-      if (element.relationUnknown && rules.classify(base) === 'element')
+      if (relationUnknown && rules.classify(base) === 'element')
         errors.push({
           code: 'SOURCE_RELATION_UNRESOLVED',
           kind: 'unresolved',
           message: 'The owning Block at the destination of this element cannot be established from its source.',
           baseClass: base,
-          path: frame.path,
-          range: element.relationUnknown
+          path: pathArray(frame.path),
+          range: relationUnknown
         })
       for (let issueIndex = issueStart; issueIndex < errors.length; issueIndex += 1) {
         errors[issueIndex].targetPath ??= targetPath
-        if (Object.keys(guard).length)
-          errors[issueIndex].condition = Object.entries(guard)
-            .map(([key, value]) => `${value ? '' : '!'}(${key.slice(key.indexOf(':') + 1)})`)
-            .join(' && ')
+        const condition = trail.condition(guard)
+        if (condition) errors[issueIndex].condition = condition
       }
       descendants.push({
         parent: nextParent,
         ancestor: nextAncestor,
         depth: depth + (element.implicit ? 0 : 1),
-        path: base ? [...frame.path, base] : frame.path,
+        path: base ? extend(frame.path, base) : frame.path,
+        top: frame.top && (!!element.implicit || SHELL.has(element.tag)),
+        destination: frame.destination && (!!element.component || !base),
         classlessSuppressed: frame.classlessSuppressed || INTERNAL.has(element.tag),
         guard,
         ancestorUnknown: nextAncestor ? false : (element.ancestryUnknown ?? frame.ancestorUnknown) || ownerUnknown,
@@ -440,16 +496,49 @@ export function validateMarkup(
           next.ancestorUnknown === first.ancestorUnknown &&
           next.parentUnknown === first.parentUnknown &&
           next.classlessSuppressed === first.classlessSuppressed &&
-          next.path.length === first.path.length &&
-          next.path.every((part, i) => part === first.path[i])
+          next.path === first.path
       )
-    const contexts = invariant ? [{ ...first, guard: inherited }] : descendants
+    const contexts = invariant ? [{ ...first, guard: undefined }] : descendants
     for (const context of contexts) {
-      for (let cursor = element.children.length - 1; cursor >= 0; cursor -= 1) {
-        index.metrics.childPropagations += 1
-        stack.push({ ...context, element: element.children[cursor] })
+      const mark = trail.chain
+      if (!trail.push(context.guard)) continue
+      for (const child of element.children) {
+        index.metrics.childPropagations++
+        descend(child, context)
+      }
+      trail.rewind(mark)
+    }
+    return frame.top ? [trail.chain] : []
+  }
+  try {
+    const siblings: Roots = []
+    let conflict = false
+    for (const root of document.roots) {
+      const candidates = descend(root, initial)
+      if (!conflict && usesChoices && mode === 'root' && candidates.length) {
+        if (rootConflict(trail, [siblings, candidates])) {
+          errors.push({
+            code: 'MULTIPLE_ROOT_ELEMENTS',
+            message: 'Root mode expects a single source root.',
+            baseClass: '',
+            path: [],
+            range: root.openRange
+          })
+          conflict = true
+        }
+        siblings.push(...candidates)
       }
     }
+  } catch (error) {
+    if (!(error instanceof BranchBudgetError)) throw error
+    errors.push({
+      code: 'SOURCE_RELATION_UNRESOLVED',
+      kind: 'unresolved',
+      message: error.message,
+      baseClass: '',
+      path: [],
+      range: error.range
+    })
   }
   for (const issue of errors) completeDiagnostic(issue, config, index, { selectorPolicy: policyDependent.has(issue) })
   const unique = new Map<string, HtmlLintIssue>()

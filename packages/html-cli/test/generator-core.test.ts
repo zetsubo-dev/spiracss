@@ -1,3 +1,4 @@
+import { readJsxBracedExpressionEnd } from '../src/jsx-class-bindings'
 import assert from 'assert'
 import { promises as fsp } from 'fs'
 import * as os from 'os'
@@ -2009,4 +2010,29 @@ describe('generator-core', () => {
     assert.ok(rootFile?.content.includes('> .meta'), 'Merged output should include .meta')
     assert.ok(rootFile?.content.includes('> .tag'), 'Merged output should include .tag')
   })
+})
+
+describe('JSX closing tags in braced expressions', () => {
+  for (const value of [
+    '<div class="t-box">{v}</div>',
+    '<><div class="t-box"/></>',
+    '<Card header={<div>{v}</div>}>{w}</Card>',
+    '<Item/>',
+    '<UI.Item>{v}</UI.Item>',
+    '<custom-card>{v}</custom-card>',
+    '<div>{`text: ${v}`}</div>',
+    'a < /foo/.source.length',
+    'n</foo/.x',
+    'n</[}]/.source.length',
+    '`text: ${n</[}]/.source.length}`'
+  ]) {
+    it(`reads the whole expression in ${value}`, () => {
+      const expression = '{' + value + '}'
+      assert.strictEqual(readJsxBracedExpressionEnd(expression + ' {...props} />', 0), expression.length)
+      const input = `<Tip content=${expression} {...props} className="a-box"></Tip>`
+      const html = sanitizeHtml(input)
+      assert.ok(!html.includes('{...props}'), html)
+      assert.ok(html.includes('class="a-box"'), html)
+    })
+  }
 })

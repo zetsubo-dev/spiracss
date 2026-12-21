@@ -137,7 +137,7 @@ const MAX_DEPTH = 256
 /**
  * Check whether an element has child tag elements.
  */
-function hasChildElements($: CheerioAPI, $el: Cheerio<Element>): boolean {
+function hasChildElements($el: Cheerio<Element>): boolean {
   return $el
     .children()
     .toArray()
@@ -290,7 +290,7 @@ function processDescendants(
     const childClasses = childClassAttr.split(/\s+/).filter(Boolean)
     const childBase = childClasses[0] ?? ''
     const childKind = childBase ? classifyBaseClass(childBase, naming) : 'invalid'
-    const hasChildren = hasChildElements($, $child)
+    const hasChildren = hasChildElements($child)
 
     if (childKind === 'block') {
       // Already a Block; recurse into its children
@@ -530,7 +530,9 @@ Placeholder names change based on blockCase / elementCase in spiracss.config.js 
   Element placeholder (depends on elementCase):
     kebab/snake/camel -> element  |  pascal -> Element
 
-Output attribute follows htmlFormat.classAttribute in spiracss.config.js (class | className).
+New placeholders use htmlFormat.classAttribute (class | className).
+For JSX/TSX (file extension or --format), Solid always adds class.
+Existing JSX/TSX class attributes keep their spelling.
 
 Options:
   --stdin           Read markup from stdin

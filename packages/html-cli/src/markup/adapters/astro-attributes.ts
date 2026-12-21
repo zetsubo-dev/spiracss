@@ -1,8 +1,13 @@
-import type { SourceRange } from '../source'
+import { BranchBudgetError, createBranchBudget, type SourceRange } from '../source'
 import type { Ast } from './jsx'
 import {
   combineGuards,
+  isCall,
+  unwrap,
+  propertyKey,
+  literalValue,
   conditionBranches,
+  evaluateBranches,
   evaluateAttributeExpression,
   effectiveListProperties,
   expressionRange,
@@ -56,7 +61,7 @@ export function astroAttributes(input: Ast[], component: boolean, nativeHtml = t
       } as unknown as Ast)
       continue
     }
-    const argument = child(attribute, 'argument')
+    const argument = unwrap(child(attribute, 'argument'))
     const properties = Array.isArray(argument?.properties) ? (argument.properties as Ast[]) : undefined
     if (
       argument?.type !== 'ObjectExpression' ||
@@ -122,36 +127,40 @@ export function astroListEmission(
   context: ExpressionContext,
   depth = 0
 ): AttributeAlternative[] {
+  if (depth === 0) {
+    try {
+      return astroListEmissionInner(node, context, 0)
+    } catch (error) {
+      if (error instanceof BranchBudgetError) return [{ range: error.range, guard: {}, unresolved: true }]
+      throw error
+    }
+  }
+  return astroListEmissionInner(node, context, depth)
+}
+
+function astroListEmissionInner(
+  node: ExpressionNode | undefined,
+  context: ExpressionContext,
+  depth: number
+): AttributeAlternative[] {
+  node = unwrap(node)
   const location = node ? expressionRange(node, context) : ([context.offset, context.offset] as SourceRange)
   const absent = (): AttributeAlternative[] => [{ range: location, guard: {} }]
   const unknown = (): AttributeAlternative[] => [{ range: location, guard: {}, unresolved: true }]
   if (!node || depth > 64) return unknown()
   const evaluate = (value: ExpressionNode | undefined) => astroListEmission(value, context, depth + 1)
-  if (['TSAsExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(node.type))
-    return evaluate(node.expression)
-  if (node.type === 'ConditionalExpression' && node.test)
-    return conditionBranches(node.test, context).flatMap((branch) =>
-      evaluate(branch.when ? node.consequent : node.alternate).flatMap((value) => {
-        const guard = combineGuards(branch.guard, value.guard)
-        return guard ? [{ ...value, guard }] : []
-      })
-    )
-  if (node.type === 'LogicalExpression' && node.left && ['&&', '||'].includes(node.operator ?? ''))
-    return conditionBranches(node.left, context).flatMap((branch) => {
-      if (node.operator === '&&' && !branch.when) return [{ range: location, guard: branch.guard }]
-      const selected =
-        node.operator === '&&' ? (branch.when ? node.right : node.left) : branch.when ? node.left : node.right
-      return evaluate(selected).flatMap((value) => {
-        const guard = combineGuards(branch.guard, value.guard)
-        return guard ? [{ ...value, guard }] : []
-      })
-    })
+  const branches = evaluateBranches<AttributeAlternative>(node, context, (value) =>
+    node.operator === '&&' && value === node.left ? absent() : evaluate(value)
+  )
+  if (branches) return branches
   const fold = (parts: AttributeAlternative[][]) => {
     let result = absent()
     for (const part of parts) {
       const next: AttributeAlternative[] = []
+      const budget = createBranchBudget(context.index, location, 'astro-list')
       for (const left of result)
         for (const right of part) {
+          budget.pair()
           const guard = combineGuards(left.guard, right.guard)
           if (!guard) continue
           const value = left.value ?? right.value
@@ -168,28 +177,15 @@ export function astroListEmission(
   }
   if (node.type === 'ArrayExpression')
     return fold((node.elements ?? []).map((value) => (value ? evaluate(value) : absent())))
-  if (
-    node.type === 'CallExpression' &&
-    node.callee?.type === 'Identifier' &&
-    context.helpers.has(node.callee.name ?? '')
-  )
+  if (isCall(node) && node.callee?.type === 'Identifier' && context.helpers.has(node.callee.name ?? ''))
     return fold((node.arguments ?? []).map((value) => (value ? evaluate(value) : unknown())))
   if (node.type === 'ObjectExpression') {
     const properties = effectiveListProperties(node)
     if (!properties) return unknown()
     const parts: AttributeAlternative[][] = []
     for (const property of properties) {
-      const key = property.key?.type === 'Identifier' ? property.key.name : property.key?.value
-      if (
-        !['Property', 'ObjectProperty'].includes(property.type) ||
-        property.computed ||
-        property.method ||
-        (property.kind && property.kind !== 'init') ||
-        typeof key !== 'string' ||
-        !property.value ||
-        typeof property.value !== 'object'
-      )
-        return unknown()
+      const key = propertyKey(property)
+      if (typeof key !== 'string' || !property.value || typeof property.value !== 'object') return unknown()
       parts.push(
         conditionBranches(property.value as ExpressionNode, context).map((branch) => ({
           range: location,
@@ -200,14 +196,11 @@ export function astroListEmission(
     }
     return fold(parts)
   }
-  if (
-    ['BooleanLiteral', 'NullLiteral'].includes(node.type) ||
-    (node.type === 'Literal' && (typeof node.value === 'boolean' || node.value === null))
-  )
-    return absent()
+  const literal = literalValue(node)
+  if (literal === null || typeof literal === 'boolean') return absent()
   return evaluateAttributeExpression(node, context).map((value) => ({
     ...value,
-    ...(value.value === '' || (typeof node.value === 'number' && node.value === 0) ? { value: undefined } : {})
+    ...(value.value === '' || literal === 0 ? { value: undefined } : {})
   }))
 }
 

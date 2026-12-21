@@ -9,12 +9,13 @@ export function aggregateComponents(input: ComponentStructure[]): ComponentStruc
       groups.set(item.baseClass, {
         node: {
           ...item,
+          origins: item.origins ? [...item.origins] : undefined,
           modifiers: [...item.modifiers],
           variantAttributes: [...item.variantAttributes],
           stateAttributes: [...item.stateAttributes],
           nestedChildren: [...item.nestedChildren],
           independentChildren: [...item.independentChildren],
-          orderedChildren: [...item.orderedChildren]
+          orderedChildren: [...new Map(item.orderedChildren.map((child) => [child.baseClass, child])).values()]
         },
         ordered: new Set(item.orderedChildren.map((child) => child.baseClass)),
         merged: false
@@ -23,6 +24,10 @@ export function aggregateComponents(input: ComponentStructure[]): ComponentStruc
     }
     const { node, ordered } = existing
     existing.merged = true
+    if (item.origins?.length) {
+      node.origins ??= []
+      node.origins.push(...item.origins)
+    }
     node.modifiers.push(...item.modifiers)
     node.variantAttributes.push(...item.variantAttributes)
     node.stateAttributes.push(...item.stateAttributes)
@@ -45,6 +50,7 @@ export function aggregateComponents(input: ComponentStructure[]): ComponentStruc
     for (const child of nestedChildren) children.set(child.baseClass, child)
     return {
       ...node,
+      origins: node.origins ? [...new Set(node.origins)].sort((a, b) => a - b) : undefined,
       modifiers: merged ? [...new Set(node.modifiers)] : node.modifiers,
       variantAttributes: selectors(node.variantAttributes),
       stateAttributes: selectors(node.stateAttributes),

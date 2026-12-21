@@ -120,7 +120,11 @@ describe('Solid 2 JSX and source relationships', () => {
         [missing, missing, missing],
         config
       )
-      await check('const render=(x:number)=><li/>;' + card('<List children={render}/>'), [missing], config)
+      await check(
+        'const render=(x:number)=><li class="Bad_Name"/>;' + card('<List children={render}/>'),
+        ['INVALID_BASE_CLASS', 'ROOT_NOT_BLOCK'],
+        config
+      )
       await check(card('<List render={()=> <div class="Bad_Name"/>}/>'), ['INVALID_BASE_CLASS'], config)
     }
     const output = await scss(
@@ -196,7 +200,14 @@ describe('Solid 2 JSX and source relationships', () => {
       for (const mode of ['root', 'selection'] as const) {
         const expected = await check(
           input,
-          [dynamic, missing, 'ELEMENT_PARENT_OF_BLOCK', 'ELEMENT_WITHOUT_BLOCK_ANCESTOR', missing],
+          [
+            dynamic,
+            missing,
+            'ELEMENT_PARENT_OF_BLOCK',
+            missing,
+            'ELEMENT_WITHOUT_BLOCK_ANCESTOR',
+            ...(mode === 'root' ? ['ROOT_NOT_BLOCK'] : [])
+          ],
           solid,
           'tsx',
           mode
@@ -225,10 +236,8 @@ describe('Solid 2 JSX and source relationships', () => {
     await check('<div class={[props.class,"card-box"]}><p class="row"/></div>', [dynamic, relation])
     await check('<Card class={["card-box",{[key]:false}]}/>', [dynamic])
   })
-  it('does not reconnect unreachable returns or lose a returned local const', async () => {
+  it('skips unreachable JSX in a direct callback', async () => {
     await check(card('<For each={items}>{x=>false && <p/>}</For>'))
-    const output = await scss(card('<List>{()=>{const row=<p class="item"/>;return row}}</List>'))
-    assert.ok(output.includes('> .item'), output)
   })
   it('follows relocated elements through component wrappers', async () => {
     await check(card('<Portal><Child><p class="body"/></Child></Portal>'), [relation])
@@ -266,12 +275,15 @@ describe('Solid 2 JSX and source relationships', () => {
   const badParent = 'ELEMENT_PARENT_OF_BLOCK'
   const importedPortal = 'import {createPortal} from "react-dom";'
   it('checks JSX in opaque expressions and optional calls', async () => {
-    for (const value of ['x ?? NODE', '({k:NODE})', '({k:NODE})[x]', '(f(), NODE)', '(y=NODE)']) {
+    for (const value of ['x ?? NODE', '({k:NODE}).k', '({k:NODE})[x]', '(f(), NODE)', '(y=NODE)']) {
       const mapped = (node: string) => '{xs.map(x=>' + value.replace('NODE', node) + ')}'
       await check(inside(mapped(block)), [badParent])
       await check(card(mapped('<div class="Bad_Name"/>')), ['INVALID_BASE_CLASS'])
       assert.match(await scss(card(mapped('<p class="row"/>'))), /> \.row/)
     }
+    await check(inside('{xs.map(x=>({k:' + block + '}))}'), [badParent])
+    await check(card('{xs.map(x=>({k:<div class="Bad_Name"/>}))}'), ['INVALID_BASE_CLASS'])
+    assert.match(await scss(card('{xs.map(x=>({k:<p class="row"/>}))}')), /> \.row/)
     await check(inside('{xs?.map(x=>' + block + ')}'), [badParent])
     await check(card('<For each={xs}>{x=>x.n ?? <li/>}</For>'), [missing])
     await check(card('<Show when={a} fallback={x ?? <li/>}>t</Show>'), [missing])
@@ -283,42 +295,6 @@ describe('Solid 2 JSX and source relationships', () => {
     const output = await scss(app(card))
     assert.match(output, /> \.nested-box/)
     assert.match(output, /scss\/nested-box.scss/)
-  })
-  it('links fallback and portal arguments like direct children', async () => {
-    for (const name of ['Show', 'Errored']) {
-      const source =
-        'const fb=' +
-        (name === 'Errored' ? '()=>' : '') +
-        block +
-        ';' +
-        inside('<' + name + ' when={a} fallback={fb}>t</' + name + '>')
-      await check(source, [badParent])
-      assert.match(await scss(source.replace(block, '<p class="empty"/>')), /> \.empty/)
-    }
-    await check(importedPortal + 'const m=<p class="row"/>;' + card('{createPortal(m,t)}'), [relation])
-  })
-  it('checks local JSX once at the callback site', async () => {
-    for (const body of [
-      'let e;e=NODE;return e',
-      'const e=x?NODE:null;return e',
-      'const e=[NODE];return e',
-      'x.push(NODE);return x',
-      'const list=[];const alias=list;alias.push(NODE);return list',
-      'const list=[];list["push"](NODE);return list',
-      'const {e}={e:NODE};return e',
-      'const render=()=>NODE;return render()',
-      'function render(){return NODE}return render()',
-      'const e=NODE; return x ? e : null'
-    ]) {
-      await check(
-        inside(
-          '{xs.map(x=>{const unused=<div class="other-box"/>;const bad=<li/>;' + body.replace('NODE', block) + '})}'
-        ),
-        [missing, badParent, badParent]
-      )
-    }
-    const output = await scss(card('{xs.map(x=>{let e;if(x)e=<p class="first"/>;else e=<p class="last"/>;return e})}'))
-    for (const name of ['first', 'last']) assert.ok(output.includes('> .' + name), output)
   })
   it('checks secondary portal arguments separately', async () => {
     await check(importedPortal + inside('{createPortal(' + block + ',t.q(<li/>))}'), [missing])
@@ -350,12 +326,6 @@ describe('Solid 2 JSX and source relationships', () => {
     const unsafe = '<Card/>\n<p>b</p>'
     assert.strictEqual(format(unsafe), unsafe)
   })
-  it('links local JSX through fragments and compound children', async () => {
-    for (const expression of ['x ?? item', 'x && item', 'x ? item : null', '[item]', '({k:item})[x]']) {
-      await check(inside('{xs.map(x=>{const item=' + block + ';return <>{' + expression + '}</>})}'), [badParent])
-      await check('const item=' + block + ';' + inside('{' + expression + '}'), [badParent])
-    }
-  })
   it('checks namespaced JSX tag names in both parsers', async () => {
     const result = await check('<a:b/>', [missing, 'INVALID_BASE_CLASS'])
     assert.ok(result.errors.some((e) => e.message.includes('<a:b>')))
@@ -383,13 +353,6 @@ describe('Solid 2 JSX and source relationships', () => {
   it('recognizes optional portal calls in both parsers', async () => {
     await check(importedPortal + card('{createPortal?.(<p class="row"/>,t)}'), [relation])
     await check('import * as DOM from "react-dom";' + card('{DOM?.createPortal(<p class="row"/>,t)}'), [relation])
-  })
-  it('checks JSX used only in a returned condition without emitting it as a child', async () => {
-    for (const expression of ['f(<li/>) ? x : null', 'f(<li/>) && x']) {
-      await check(card('{xs.map(x=>' + expression + ')}'), [missing])
-    }
-    const result = await scss(card('{xs.map(x=>f(<p class="unused"/>) ? <p class="row"/> : null)}'))
-    assert.ok(result.includes('> .row') && !result.includes('.unused'))
   })
 })
 
@@ -429,34 +392,10 @@ describe('JSX child structure', () => {
       await check(el(child.replace('NODE', block)), [bad], resolveProjectOptions())
       assert.match(await scss(card(child.replace('NODE', '<li class="item"/>'))), /> \.item/)
     })
-  it('links an immutable element in a nested callback at its child position', async () => {
-    const output = await scss(
-      card(
-        '{gs.map(g=>{const tag=<b class="tag"/>;return <ul class="list">{g.items.map(i=><li class="item">{tag}</li>)}</ul>})}'
-      )
-    )
-    assert.match(output, /> \.item [^}]*> \.tag/)
-  })
-  it('does not render a member receiver in the count', async () => {
-    const rows = (item: string) =>
-      card(
-        '<List>{()=>{const rows=items.map(i=>' +
-          item +
-          ');return <><p class="count">{rows.length} items</p>{rows}</>}}</List>'
-      )
-    await check(rows('<div class="item-box"/>'))
-    const output = await scss(rows('<li class="item"/>'))
-    assert.match(output, /> \.item/)
-    assert.doesNotMatch(output, /> \.count [^}]*> \.item/)
-    await check(app('const m=' + block, '<p class="count">{m.key}</p><Card icon={m}/>'))
-  })
   it('checks constants used only in tests or props', async () => {
     await check(app('const m=<li/>', '{m != null && <Card icon={m}/>}'), [missing])
     await check(app('const m=<div class="m-box"><li/></div>', '{isValid(m) && <p class="row"/>}'), [missing])
     assert.match(await scss(app('const m=' + block, '{m != null && <Card icon={m}/>}')), /n-box\.scss/)
-  })
-  it('counts only the value use in a conditional', async () => {
-    assert.match(await scss(app('const m=<p class="row"/>', '{m !== null ? m : null}')), /> \.row/)
   })
   it('preserves exclusive and predicate branches nested in opaque expressions', async () => {
     await check('<>{x ?? (a ? <div class="a-box"/> : <div class="b-box"/>)}</>')
@@ -466,25 +405,6 @@ describe('JSX child structure', () => {
   it('ignores type wrappers when reading a property', async () => {
     for (const receiver of ['(m as any).key', 'm!.key', 'm?.key'])
       await check(app('const m=' + block, '<p class="count">{' + receiver + '}</p><Card icon={m}/>'))
-  })
-  it('discards attributes in an unreachable named callback branch', async () => {
-    await check('const render=()=>false && <Card icon={<li/>}/>;' + card('{xs.map(render)}'))
-  })
-  it('still checks a declaration when only its reference is unreachable', async () => {
-    await check(card('{xs.map(x=>{const m=<li/>;return false && m})}'), [missing])
-    await check(el('{xs.map(x=>{const m=' + block + ';return false && m})}'), [bad])
-  })
-  it('keeps predicate-only locals independent and skips unreachable subtrees', async () => {
-    for (const test of [
-      'if(f(NODE)) breakHere()',
-      'while(f(NODE)) break',
-      'for(;f(NODE);) break',
-      'const t=f(NODE) && x'
-    ]) {
-      const source = el('{xs.map(x=>{' + test + ';return false ? <C icon={<li/>}/> : null})}')
-      await check(source.replace('NODE', block))
-      await check(source.replace('NODE', '<li/>'), [missing])
-    }
   })
   for (const [name, n, statement] of [
     ['branches', 20, (i: number) => 'const v' + (i + 1) + '=c?v' + i + ':[v' + i + ',<p class="b"/>];'],
@@ -496,36 +416,67 @@ describe('JSX child structure', () => {
       const source = n === 20 ? 'const v0=<p class="a"/>;' + body + 'return v20' : 'let a,b,d;' + body + 'return a'
       await check('const App=()=>' + card('{xs.map(x=>{' + source + '})}'))
     })
-  it('links one conditional separator across callback and module scopes', async () => {
-    const sep = 'const sep=<hr class="sep"/>'
-    assert.match(await scss(app(sep, '{xs.map((x,i)=><li class="item">{i>0 && sep}</li>)}')), /> \.item [^}]*> \.sep/)
-    assert.match(await scss(sep + ';export const App=()=>' + card('{a && sep}')), /> \.sep/)
-  })
-  it('reports ambiguous element reuse and dynamic teleport placement', async () => {
+  it('resolves element reuse but reports dynamic teleport placement', async () => {
     await check(
-      app('const spinner=<p class="spinner"/>', '{a ? spinner : <p class="t"/>}{b ? spinner : <p class="u"/>}'),
-      [relation]
+      app('const spinner=<p class="spinner"/>', '{a ? spinner : <p class="t"/>}{b ? spinner : <p class="u"/>}')
     )
     await check('<template><Teleport :disabled="x">' + block + '</Teleport></template>', [relation], solid, 'vue')
   })
-  it('does not let a moved reference hide an in-place child', async () => {
-    for (const moved of ['<Portal>{m}</Portal>', '{createPortal(m,t)}'])
-      await check(portal + 'const m=' + block + ';' + el('{a && m}' + moved), [bad])
+  it('keeps optional accessor reads correlated at both parser entries', async () => {
+    const item = '<i class={{row:on?.(),name:!on()}}/>'
+    for (const source of [
+      card('<Show>{on=>' + item + '}</Show>'),
+      card('<For keyed={false}>{on=>' + item + '}</For>'),
+      'import {createSignal} from "solid-js";const [on]=createSignal?.(true);' + card(item),
+      'import {createMemo} from "solid-js";const on=createMemo?.(()=>true);' + card(item)
+    ]) {
+      const output = await scss(source)
+      assert.match(output, /> \.row/)
+      assert.match(output, /> \.name/)
+    }
   })
-  it('checks both an inline callback result and a relocated use', async () => {
-    await check('const m=' + block + ';' + el('{xs.map(x=>m)}<Portal>{m}</Portal>'), [bad])
-    await check('const m=<p class="row"/>;' + card('{m}<Portal>{m}</Portal>'), [relation])
-    assert.match(await scss('const m=<p class="row"/>;' + card('{xs.map(x=>x && m)}')), /> \.row/)
+  it('retains the selected Solid operand and distinguishes array assignment from own keys', async () => {
+    await check('<div class={0 && "card-box"}/>', [missing, 'INVALID_BASE_CLASS'], resolveProjectOptions())
+    const source = '<div class={["card-box",(true ? -0 : 1) && 1 && "u-a"]}/>'
+    const result = await check(source, ['INVALID_BASE_CLASS', 'ROOT_NOT_BLOCK'])
+    assert.deepStrictEqual(result.errors[0].range, [source.indexOf('-0'), source.indexOf('-0') + 2])
+    await check('<div class={["card-box",["__proto__", {["__proto__"]:true}]]}/>')
+    await check('<div class={{"card-box":true,["__proto__"]:true}}/>', ['UNCLASSIFIED_CLASS_TOKEN'])
   })
-  it('treats arguments of an unknown function as possible output', async () => {
-    await check(app('const m=' + block, '<p class="count">{label(m)}</p><Card icon={m}/>'), [bad])
+  it('selects only reachable children, attributes and first matches in source order', async () => {
+    const bad = '<i class="Bad_Name"/>'
+    const imports = 'import {Switch,Match,Show,For} from "solid-js";'
+    for (const cfg of [solid, resolveProjectOptions()]) {
+      for (const content of [
+        '{(true?false:true)&&' + bad + '}<Card icon={`` ?? ' + bad + '}/>',
+        '<Show when={x ? 0n : (`` ?? true)}>' + bad + '</Show>',
+        '<Show when={x ? false : (x && !' + bad + ')}/>',
+        '<Card icon={x ?? (x && !' + bad + ')}/>',
+        '<Card children={' + bad + '} {...{...p,children:null}}/>',
+        '<Show when={false} {...{fallback:' + bad + ',...{},foo(){}}} fallback={null}/>',
+        '<For {...{...p,each:true ? [] : [0]}}>{x=>' + bad + '}</For>',
+        '<Switch fallback={' +
+          bad +
+          '}>{/*x*/}<>{[<Match when={x}/>,<Match when={!x}/>]}</><Match when={true}>' +
+          bad +
+          '</Match></Switch>',
+        '<Switch><Match when={x}/><Match when={true}>{x && ' + bad + '}</Match></Switch>'
+      ])
+        await check(imports + card(content), [], cfg)
+      const output = await scss(imports + card('<Card {...{...p, children:<i class="row"/>,foo(){}}}/>'), 'tsx', cfg)
+      assert.match(output, /> \.row/)
+      await check(
+        card('<span class="slot"><Card {...{...p,children:<b class="b-box"/>}}/></span>'),
+        ['ELEMENT_PARENT_OF_BLOCK'],
+        cfg
+      )
+    }
   })
-  it('attaches unused local JSX and mutable initializers to the call site', async () => {
-    await check(el('{xs.map(x=>{const unused=' + block + ';return <p class="row"/>})}'), [bad])
-    const output = await scss(card('{xs.map(x=>{let e=<div class="sub-box"/>;return <div class="wrapper">{e}</div>})}'))
-    assert.match(output, /> \.sub-box/)
-    assert.doesNotMatch(output, /> \.wrapper [^}]*> \.sub-box/)
-    await check(app('const helper=()=>' + block, '<div class="body">{xs.map(x=>x)}</div>'))
+  it('shares failed conditions across long Switch arms and keeps their roots exclusive', async () => {
+    const items = Array.from({ length: 200 }, (_, i) => '<Match when={a' + i + '}><div class="a-box"/></Match>').join(
+      ''
+    )
+    await check('<Switch fallback={<div class="b-box"/>}>' + items + '</Switch>')
   })
   it('keeps the Switch branch limit at 256', async () => {
     for (const n of [7, 8])
@@ -557,7 +508,7 @@ describe('JSX initializer ownership', () => {
         )
         return <div className="tree-box">{renderNode(root)}</div>
       }`,
-      codes: [invalid, 'ROOT_NOT_BLOCK', missing],
+      codes: [invalid, missing, 'ROOT_NOT_BLOCK'],
       generated: ['node-box.scss', 'tree-box.scss', '> .name']
     },
     {
@@ -577,7 +528,7 @@ describe('JSX initializer ownership', () => {
       name: 'another constant used by a recursive component',
       source: 'const a=<div class="Bad_Name"/>; const T=()=><div class="t-box">{xs.map(T)}{a}</div>',
       codes: [invalid],
-      generated: ['t-box.scss', 'node-box.scss', '> .node-box']
+      generated: ['t-box.scss', 'node-box.scss']
     },
     {
       name: 'recursive Solid For',
@@ -653,124 +604,7 @@ describe('JSX initializer ownership', () => {
       defaults
     )
   })
-  it('keeps the ancestor of a possible function child across component spreads', async () => {
-    const renderer = 'const fn=x=><p class="row"/>;const App=()=>'
-    const child = '<Wrap children={fn} {...rest}/>'
-    await check(renderer + child, ['ELEMENT_WITHOUT_BLOCK_ANCESTOR'], defaults)
-    await check(renderer + card(child), [], defaults)
-    assert.match(await scss(renderer + card(child)), /> \.row/)
-  })
-  it('retains exclusive return roots and simultaneous siblings', async () => {
-    const many = Array.from({ length: 400 }, (_, i) => 'if(x===' + i + ')return <div class="a-box"/>;').join('')
-    const roots = '{(()=>{' + many + 'return null})()}'
-    await check('<>' + roots + '</>', [], defaults)
-    await check('<>' + roots + '<div class="b-box"/></>', ['MULTIPLE_ROOT_ELEMENTS'], defaults)
-  })
 })
-
-describe('Block ancestry of named JSX renderers', () => {
-  const defaults = resolveProjectOptions()
-  const error = 'ELEMENT_WITHOUT_BLOCK_ANCESTOR'
-  const fn = 'const fn=x=><p class="row"/>;'
-  const child = '<Comp children={fn} {...props}/>'
-  const item = 'const item=(x:Item)=><li className="item">{x.name}</li>;'
-  it('checks a named map callback under memo and a spread', async () => {
-    await check(
-      item + 'export const ItemList=memo((props:Props)=><List {...props}>{props.items.map(item)}</List>)',
-      [error],
-      defaults
-    )
-  })
-  for (const [name, expression] of [
-    ['a const returned later', 'const App=()=>{const el=' + child + ';return el}'],
-    ['a let returned later', 'const App=()=>{let el=' + child + ';return el}'],
-    ['memo', 'const App=memo(()=>' + child + ')'],
-    ['forwardRef', 'const App=forwardRef((props,ref)=>' + child + ')'],
-    ['useMemo', 'const App=()=>useMemo(()=>' + child + ',[])'],
-    ['a React root', 'createRoot(el).render(' + child + ')'],
-    ['a Solid root', 'render(()=>' + child + ',root)'],
-    ['a wrapper call', 'const App=()=>{return wrap(' + child + ')}'],
-    ['a returned array', 'const App=()=>[' + child + ']'],
-    ['an array constant', 'const App=()=>{const a=[' + child + '];return a}'],
-    ['a standalone array', '[' + child + ']'],
-    ['a route table', 'const routes=[{element:' + child + '}]'],
-    ['a later assignment', 'const App=()=>{let el;el=' + child + ';return el}'],
-    ['an object', 'const App=()=>({element:' + child + '})'],
-    ['an outer spread', 'const App=()=><Wrap {...p}>' + child + '</Wrap>'],
-    ['a returned component', 'const App=()=>' + child],
-    ['a standalone expression', child],
-    ['children without a spread', 'memo(()=><Comp children={fn}/>)'],
-    ['a fragment without props', 'memo(()=><>{xs.map(fn)}</>)'],
-    ['a nested child after a spread', 'const App=()=><Comp {...props}>{fn}</Comp>']
-  ]) {
-    it('checks a renderer in ' + name, async () => {
-      for (const config of [defaults, solid]) await check(fn + expression, [error], config)
-    })
-  }
-  it('keeps checking descendants of a renderer until a Block encloses them', async () => {
-    const render = (content: string) =>
-      'const fn=x=><Wrap>' + content + '</Wrap>;const App=memo(()=><List {...p}>{xs.map(fn)}</List>)'
-    const row = '<p class="row"/>'
-    await check(render(row), [error], defaults)
-    await check(render(card(row)), [], defaults)
-  })
-  it('accepts a Block around the use or returned by the renderer', async () => {
-    const list = '<List {...props}>{xs.map(item)}</List>'
-    await check(item + 'const App=memo(props=>' + card(list) + ')', [], defaults)
-    await check('const item=x=><div class="item-box"/>;const App=memo(props=>' + list + ')', [], defaults)
-  })
-  it('treats inline JSX the same in children and nested content across a spread', async () => {
-    await check('const App=()=><Comp children={<p class="row"/>} {...props}/>', [], defaults)
-    await check('const App=()=><Comp {...props}><p class="row"/></Comp>', [], defaults)
-  })
-})
-
-describe('JSX inside calls in a returned branch', () => {
-  const defaults = resolveProjectOptions()
-  it('checks a local element once when a later branch supplies the outer JSX', async () => {
-    for (const test of [
-      'a?xs.map(x=>{const v=<p class="row"/>;return v}):<div class="a-box"/>',
-      'a?<div class="a-box"/>:xs.map(x=>{const v=<p class="row"/>;return v})'
-    ]) {
-      await check('const A=()=>' + test, ['ELEMENT_WITHOUT_BLOCK_ANCESTOR'], defaults)
-    }
-  })
-  it('checks a renderer with multiple uses and a local element inside an IIFE', async () => {
-    await check(
-      'const fn=()=>a?(()=>{const v=<p class="row"/>;return v})():<div class="a-box"/>;const A=()=> <Wrap {...p}>{xs.map(fn)}{xs.map(fn)}</Wrap>',
-      ['ELEMENT_WITHOUT_BLOCK_ANCESTOR'],
-      defaults
-    )
-  })
-})
-
-describe('Independent returns inside a conditional', () => {
-  it('checks each method once, in either branch and both AST traversal orders', async () => {
-    for (const branch of [
-      'a?({r(){return <p class="row"/>}}).r():<div class="a-box"/>',
-      'a?<div class="a-box"/>:({r(){return <p class="row"/>}}).r()'
-    ]) {
-      const local = await check(
-        'const App=()=>{let el;el=' + branch + ';return el}',
-        ['ROOT_NOT_BLOCK', 'ELEMENT_WITHOUT_BLOCK_ANCESTOR'],
-        resolveProjectOptions()
-      )
-      const direct = await check('const App=()=>' + branch, ['ELEMENT_WITHOUT_BLOCK_ANCESTOR'], resolveProjectOptions())
-      assert.strictEqual(local.coverage.elements, 2)
-      assert.strictEqual(direct.coverage.elements, 2)
-    }
-  })
-})
-
-describe('Nested renderer inside an attribute', () => {
-  it('keeps explicit children of the renderer under their enclosing Block', async () => {
-    const source =
-      'const fn=x=><Wrap children={<div class="n-box"/>}/>;const App=()=><Card icon={<div class="icon-box"><p class="inner">{xs.map(fn)}</p></div>}/>'
-    await check(source, ['ELEMENT_PARENT_OF_BLOCK'], resolveProjectOptions())
-    assert.match(await scss(source.replace('n-box"', 'row"')), /> \.inner [^}]*> \.row/)
-  })
-})
-
 describe('Named children of a Block in Suspense fallback', () => {
   const defaults = resolveProjectOptions()
   const wrap = (body: string) => '<Suspense fallback={' + body + '}><Body /></Suspense>'
@@ -781,186 +615,4 @@ describe('Named children of a Block in Suspense fallback', () => {
       '}'
     assert.match(await scss(source, 'tsx', defaults), /\.load-box\)[\s\S]*> \.message/)
   })
-  it('keeps the Block around a named callback with a nested map', async () => {
-    const source =
-      'const renderGroup=(group:Group)=>group.items.map(item=><li className="item" key={item.id}/>);' +
-      'export const App=()=>' +
-      wrap('<ul className="load-box">{groups.map(renderGroup)}</ul>')
-    for (const config of [defaults, solid])
-      await check(config === solid ? source.replaceAll('className=', 'class=') : source, [], config)
-  })
-  it('detects a Block returned under an Element by a named callback', async () => {
-    const source =
-      'const card=x=><div className="n-box"/>;const App=()=>' +
-      wrap('<div className="load-box"><p className="inner">{xs.map(card)}</p></div>')
-    for (const config of [defaults, solid])
-      await check(
-        config === solid ? source.replaceAll('className=', 'class=') : source,
-        ['ELEMENT_PARENT_OF_BLOCK'],
-        config
-      )
-  })
-})
-
-describe('Named JSX with multiple uses', () => {
-  const defaults = resolveProjectOptions()
-  const tree = (extra = '') =>
-    'const renderNode = node => {' +
-    'const renderKids = kids => <div className="kids-box">{kids.map(kid=>kid.kids.map(renderKids))}{kids.map(renderNode)}</div>;' +
-    'return <div className="node-box">' +
-    extra +
-    '{renderKids(node.kids)}</div>};' +
-    'export const Tree = ({root}) => <div className="tree-box">{renderNode(root)}</div>'
-  it('checks the outer renderer even when a recursive helper references it', async () => {
-    await check(
-      tree('<p className="label"><div className="card-box"/></p><span/>'),
-      ['ELEMENT_PARENT_OF_BLOCK', missing],
-      defaults
-    )
-  })
-  it('generates all three Blocks of the recursive tree once', async () => {
-    const files: { path: string }[] = JSON.parse(await scss(tree(), 'tsx', defaults))
-    assert.deepStrictEqual(files.map((file) => path.basename(file.path)).sort(), [
-      'kids-box.scss',
-      'node-box.scss',
-      'tree-box.scss'
-    ])
-  })
-  function selectorPaths(output: string) {
-    const paths = new Set<string>()
-    for (const file of JSON.parse(output)) {
-      const stack = [path.basename(file.path, '.scss')]
-      for (const token of file.content.replace(/\/\/[^\n]*/g, '').matchAll(/([^{};]*)\{|\}/g)) {
-        if (token[0] === '}') stack.pop()
-        else {
-          const child = token[1].match(/>\s*\.([\w-]+)/)?.[1]
-          stack.push(child ?? '')
-          if (child) paths.add(stack.filter(Boolean).join('>'))
-        }
-      }
-    }
-    return paths
-  }
-
-  function checkPaths(output: string) {
-    const [{ content }] = JSON.parse(output)
-    assert.match(content.replace(/\/\/[^\n]*/g, ''), /> \.link\s*\{\s*> \.label\s*\{\s*\}\s*\}\s*> \.label\s*\{/)
-  }
-  for (const format of ['tsx', 'astro'] as const) {
-    it('keeps both the wrapped and bare selector paths in ' + format, async () => {
-      const source =
-        '<ul class="menu-box">{items.map(item=>{const label=<span class="label">{item.name}</span>;' +
-        'return item.href ? <a class="link" href={item.href}>{label}</a> : label})}</ul>'
-      checkPaths(await scss(source, format, defaults))
-    })
-  }
-  it('keeps an array child and a wrapped child in the same Astro slot', async () => {
-    const source =
-      '<ul class="menu-box">{xs.map(x=>{const label=<span class="label"/>;' +
-      'return <Card>{[label]}<a class="link">{label}</a></Card>})}</ul>'
-    checkPaths(await scss(source, 'astro', defaults))
-  })
-  it('checks a bare Block even when another branch wraps it in a prop', async () => {
-    const source =
-      '<div className="menu-box"><p className="body">{items.map(item=>{const card=<div className="card-box"/>;' +
-      'return item.tip ? <Tooltip content={<div className="tip-box">{card}</div>}/> : card})}</p></div>'
-    await check(source, ['ELEMENT_PARENT_OF_BLOCK'], defaults)
-  })
-  it('prefers a plain child over a type assertion', async () => {
-    const source =
-      'const App=()=>{const tip=<div class="t-box"/>;return <div class="a-box"><div class="b-box">{tip as ReactNode}</div><p class="x">{tip}</p></div>}'
-    await check(source, ['ELEMENT_PARENT_OF_BLOCK'], defaults)
-  })
-  it('keeps the bare path through a transparent fallback', async () => {
-    const source =
-      '<ul class="menu-box">{xs.map(x=>{const label=<span class="label"/>;' +
-      'return [<a class="link">{label}</a>,<Show when={x} fallback={label}>x</Show>]})}</ul>'
-    checkPaths(await scss(source))
-  })
-  it('prefers a returned renderer over a direct child used only in a condition', async () => {
-    const source =
-      '<div class="menu-box"><p class="body">{(()=>{const row=()=> <div class="node-box"/>;' +
-      'return test(<List>{row}</List>) && xs.map(row)})()}</p></div>'
-    await check(source, ['ELEMENT_PARENT_OF_BLOCK'])
-  })
-  it('keeps the independent renderer check outside a child callback', async () => {
-    const source =
-      'const row=x=><p class="item"/>;const App=()=>{if(c)return xs.map(row);' +
-      'return <div class="a-box">{test(<List>{row}</List>) && xs.map(row)}</div>}'
-    await check(source, ['ELEMENT_WITHOUT_BLOCK_ANCESTOR'], defaults)
-  })
-  it('does not treat a destructuring default as a second rendered Block', async () => {
-    const source =
-      '<div class="menu-box">{xs.map(x=>{const tip=<div class="tip-box"/>;const {item=tip}=x;' +
-      'return item ? <div class="row-box">{tip}</div> : null})}</div>'
-    await scss(source)
-  })
-
-  const label = 'const label=<span class="label"/>;'
-  const link = '<a class="link">{label}</a>'
-  for (const [name, body] of [
-    ['a mapped variable', 'const rows=xs.map(x=>{' + label + 'return x.href ? ' + link + ' : label});return rows'],
-    [
-      'push',
-      'const rows=[];xs.forEach(x=>{' + label + 'if(x.href)rows.push(' + link + ');else rows.push(label)});return rows'
-    ],
-    ['an inline lookup', label + 'return ({a:' + link + ',b:label})[kind]']
-  ])
-    for (const format of ['tsx', 'astro'] as const)
-      it('keeps both paths through ' + name + ' in ' + format, async () => {
-        const output = await scss('<ul class="menu-box">{(()=>{' + body + '})()}</ul>', format, defaults)
-        assert.deepStrictEqual(
-          selectorPaths(output),
-          new Set(['menu-box>link', 'menu-box>link>label', 'menu-box>label'])
-        )
-      })
-  it('checks a bare Block returned through a mapped variable', async () => {
-    const source =
-      '<div class="menu-box"><p class="body">{gs.map(g=>{const rows=g.items.map(x=>{const card=<div class="card-box"/>;' +
-      'return x.tip ? <Tooltip content={<div class="tip-box">{card}</div>}/> : card});return rows})}</p></div>'
-    await check(source, ['ELEMENT_PARENT_OF_BLOCK'], defaults)
-  })
-
-  const transfers: Record<string, (a: string, b: string) => string> = {
-    return: (a, b) => `if (flag) return ${a}; return ${b}`,
-    conditional: (a, b) => `return flag ? ${a} : ${b}`,
-    variable: (a, b) => `const result = flag ? ${a} : ${b}; return result`,
-    push: (a, b) => `const rows = []; if (flag) rows.push(${a}); else rows.push(${b}); return rows`,
-    array: (a, b) => `return [${a}, ${b}]`,
-    lookup: (a, b) => `return ({yes: ${a}, no: ${b}})[key]`,
-    helper: (a, b) => `const pick = () => flag ? ${a} : ${b}; return pick()`,
-    useMemo: (a, b) => `return useMemo(() => flag ? ${a} : ${b}, [flag])`
-  }
-
-  for (const scope of ['module', 'component', 'callback', 'one level down', 'two levels down']) {
-    it('keeps wrapped and bare paths for declarations at ' + scope, async () => {
-      // Outside a child callback only a single child use links a declaration to its parent.
-      const outer = scope === 'module' || scope === 'component'
-      const element = '<span class="label"/>'
-      const declaration = `const label = ${element};` + (outer ? `const bare = ${element};` : '')
-      const branches = ['link', ''].map((wrapper) => ({
-        jsx: wrapper ? `<a class="${wrapper}">{label}</a>` : outer ? '<>{bare}</>' : 'label',
-        paths: wrapper ? [`menu-box>${wrapper}`, `menu-box>${wrapper}>label`] : ['menu-box>label']
-      }))
-      const expected = new Set(branches.flatMap((branch) => branch.paths))
-      for (const [name, transfer] of Object.entries(transfers)) {
-        for (const [first, second] of [branches, [...branches].reverse()]) {
-          let body = (outer ? '' : declaration) + transfer(first.jsx, second.jsx)
-          if (scope === 'two levels down') body = `const items = xs.map(x => { ${body} }); return items`
-          if (scope === 'one level down' || scope === 'two levels down')
-            body = `const rows = groups.map(g => { ${body} }); return rows`
-          const source =
-            (scope === 'module' ? declaration : '') +
-            `const App = () => { ${scope === 'component' ? declaration : ''}
-              return <ul class="menu-box">{data.map(d => { ${body} })}</ul> }`
-          const output = await scss(source, 'tsx', defaults)
-          assert.deepStrictEqual(selectorPaths(output), expected, name + ': ' + source)
-          if (outer) {
-            const shared = source.replace(`const bare = ${element};`, '').replace('<>{bare}</>', '<>{label}</>')
-            await check(shared, [relation], defaults)
-          }
-        }
-      }
-    })
-  }
 })

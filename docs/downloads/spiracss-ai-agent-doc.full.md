@@ -1,4 +1,4 @@
-# SpiraCSS AI Agent Full Reference v0.7.0
+# SpiraCSS AI Agent Full Reference v0.7.1
 
 This is the optional full reference. Start with the [AI agent guide](https://spiracss.jp/downloads/spiracss-ai-agent-doc.md) and load this file only when the current diagnostic and focused rule pages are insufficient.
 The project config and current tool output remain authoritative. If they conflict with this reference, follow the tool output, re-check the config, and report the mismatch.
@@ -11,10 +11,10 @@ The project config and current tool output remain authoritative. If they conflic
 
 Defaults are only an explicit fallback for HTML tools when config is missing. Stylelint requires a config (path or object) with aliasRoots; if missing, stop and report. If you use a path, spiracss.config.js must be readable. Do not use defaults for final decisions if config exists.
 
-Version compatibility: @spiracss/stylelint-plugin v0.7.0, @spiracss/html-cli v0.7.0.
+Version compatibility: @spiracss/stylelint-plugin v0.7.1, @spiracss/html-cli v0.7.1.
 If actual tool versions differ or cannot be confirmed, stop and ask before applying rules from this document.
 
-Version 0.7.0 requires Node.js `>=24.24.0 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
+Version 0.7.1 requires Node.js `>=24.24.0 <25`; the Stylelint plugin supports Stylelint 17 and 18. Version 0.5.1 requires Node.js `>=24.22.2 <25`. Version 0.5.0 supports Stylelint 17 only. Check the peer dependencies of other SCSS plugins and shared configs before upgrading; do not force incompatible dependency versions.
 
 ## 1. Design Overview (minimum)
 
@@ -447,7 +447,7 @@ Filename case checks (childMismatch):
 ## 12. Tooling Constraints
 
 HTML CLI:
-### Solid 2 and JSX in 0.7.0
+### Solid 2 and JSX (0.7.0 or later)
 
 Set the dialect in the Solid package's `spiracss.config.js`. The default dialect keeps scalar JSX classes. Run the CLI in that package, pass the same resolved options to ESLint and open the package as a VS Code workspace folder.
 
@@ -508,7 +508,7 @@ Within the supported syntax and budgets, keep every reachable diagnostic and sel
 4. Inline matches include `?:`, `&&`, `||` and `??` wrappers. An indirect match cannot rule out later matches or the fallback.
 5. The literal-zero rule covers signed and typed literals. Unknown conditions supply truth values only.
 6. Static checks cannot guarantee a runtime DOM match or linear time on arbitrary input.
-7. Solid 2.0.5 has no `Index`. Solid 1 `Suspense`, `ErrorBoundary` and `solid-js/web` are outside the control component set.
+7. Solid 2 has no `Index`. Solid 1 `Suspense`, `ErrorBoundary` and `solid-js/web` are outside the control component set.
 
 For JSX/TSX files, the formatter reparses the result and accepts only added class attributes. If the tree changes otherwise, it warns and leaves the source untouched. You can select adjacent siblings together. Standard input defaults to HTML. Use `--format jsx` or `--format tsx` for JSX input. The Solid dialect inserts `class`.
 

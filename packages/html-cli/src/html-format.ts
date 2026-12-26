@@ -4,8 +4,8 @@
 
 import { parse } from '@babel/parser'
 import { sourceFormat } from './markup/format'
-import { type Cheerio, type CheerioAPI, load } from 'cheerio'
 import type { Element } from 'domhandler'
+import { childElements, findTags, isTagElement, parseHtmlDocument, serializeChildren } from './html-document'
 import { existsSync, promises as fsp } from 'fs'
 
 import { loadProjectOptions } from './config-options'
@@ -134,27 +134,17 @@ async function loadHtmlFormatOptionsFromConfig(baseDir: string): Promise<HtmlFor
 /* ---------- placeholder insertion ---------- */
 const MAX_DEPTH = 256
 
-/**
- * Check whether an element has child tag elements.
- */
-function hasChildElements($el: Cheerio<Element>): boolean {
-  return $el
-    .children()
-    .toArray()
-    .some((ch) => ch.type === 'tag')
-}
-
 type ClassAttr = {
   name: 'class' | 'data-spiracss-classname'
   value: string
 }
 
-function getClassAttr($el: Cheerio<Element>, classAttribute: ClassAttribute): ClassAttr {
-  const classNameValue = $el.attr('data-spiracss-classname')
+function getClassAttr(element: Element, classAttribute: ClassAttribute): ClassAttr {
+  const classNameValue = element.attribs['data-spiracss-classname']
   if (classNameValue !== undefined) {
     return { name: 'data-spiracss-classname', value: classNameValue }
   }
-  const classValue = $el.attr('class')
+  const classValue = element.attribs.class
   if (classValue !== undefined) {
     return { name: 'class', value: classValue }
   }
@@ -271,8 +261,7 @@ function ensurePlaceholderFirst(classes: string[], placeholder: string): boolean
  * - Increment tracker.count when changes occur
  */
 function processDescendants(
-  $: CheerioAPI,
-  $parent: Cheerio<Element>,
+  parent: Element,
   naming: NamingOptions,
   classAttribute: ClassAttribute,
   depth: number,
@@ -283,27 +272,25 @@ function processDescendants(
     return
   }
 
-  $parent.children().each((_, childEl) => {
-    if (childEl.type !== 'tag') return
-    const $child = $(childEl)
-    const { name: childClassAttrName, value: childClassAttr } = getClassAttr($child, classAttribute)
+  childElements(parent).forEach((child) => {
+    const { name: childClassAttrName, value: childClassAttr } = getClassAttr(child, classAttribute)
     const childClasses = childClassAttr.split(/\s+/).filter(Boolean)
     const childBase = childClasses[0] ?? ''
     const childKind = childBase ? classifyBaseClass(childBase, naming) : 'invalid'
-    const hasChildren = hasChildElements($child)
+    const hasChildren = child.children.some(isTagElement)
 
     if (childKind === 'block') {
       // Already a Block; recurse into its children
-      processDescendants($, $child, naming, classAttribute, depth + 1, tracker)
+      processDescendants(child, naming, classAttribute, depth + 1, tracker)
     } else if (childKind === 'element') {
       if (hasChildren) {
         // Element with children should become a Block
         // Convert to xxx-box using the existing Element name (blockCase-dependent)
         const blockName = elementToBlock(childBase, naming)
         childClasses[0] = blockName
-        $child.attr(childClassAttrName, childClasses.join(' '))
+        child.attribs[childClassAttrName] = childClasses.join(' ')
         tracker.count++
-        processDescendants($, $child, naming, classAttribute, depth + 1, tracker)
+        processDescendants(child, naming, classAttribute, depth + 1, tracker)
       }
       // If no children, keep as Element (leaf node)
     } else {
@@ -313,14 +300,14 @@ function processDescendants(
       if (hasChildren) {
         // With children, ensure Block placeholder at the front
         if (ensurePlaceholderFirst(childClasses, blockPlaceholder)) {
-          $child.attr(childClassAttrName, childClasses.join(' '))
+          child.attribs[childClassAttrName] = childClasses.join(' ')
           tracker.count++
         }
-        processDescendants($, $child, naming, classAttribute, depth + 1, tracker)
+        processDescendants(child, naming, classAttribute, depth + 1, tracker)
       } else {
         // Without children, ensure Element placeholder at the front
         if (ensurePlaceholderFirst(childClasses, elementPlaceholder)) {
-          $child.attr(childClassAttrName, childClasses.join(' '))
+          child.attribs[childClassAttrName] = childClasses.join(' ')
           tracker.count++
         }
       }
@@ -450,20 +437,16 @@ function insertHtmlPlaceholders(
   // Use a unique wrapper tag name to avoid collisions
   const WRAPPER_TAG = 'spiracss-internal-wrapper'
   const raw = `<${WRAPPER_TAG}>${normalized.html}</${WRAPPER_TAG}>`
-  const $ = load(raw)
-
-  const roots = $(WRAPPER_TAG)
-    .children()
-    .filter((_, el) => el.type === 'tag')
+  const wrappers = findTags(parseHtmlDocument(raw, true), WRAPPER_TAG)
+  const roots = wrappers.flatMap(childElements)
 
   if (roots.length === 0) return { html, hasTemplateSyntax: false, changeCount: 0 }
 
   // Track whether changes occurred
   const tracker: ChangeTracker = { count: 0, depthExceeded: false }
 
-  roots.each((_, rootEl) => {
-    const $root = $(rootEl)
-    const { name: rootClassAttrName, value: classAttr } = getClassAttr($root, classAttribute)
+  roots.forEach((root) => {
+    const { name: rootClassAttrName, value: classAttr } = getClassAttr(root, classAttribute)
     const classes = classAttr.split(/\s+/).filter(Boolean)
     const base = classes[0] ?? ''
     const baseKind = base ? classifyBaseClass(base, naming) : 'invalid'
@@ -472,13 +455,13 @@ function insertHtmlPlaceholders(
     if (baseKind !== 'block') {
       const blockPlaceholder = getDefaultBlockPlaceholder(naming)
       if (ensurePlaceholderFirst(classes, blockPlaceholder)) {
-        $root.attr(rootClassAttrName, classes.join(' '))
+        root.attribs[rootClassAttrName] = classes.join(' ')
         tracker.count++
       }
     }
 
     // Recursively process descendants
-    processDescendants($, $root, naming, classAttribute, 1, tracker)
+    processDescendants(root, naming, classAttribute, 1, tracker)
   })
 
   // Do not return or write partial output when the safety guard was reached.
@@ -486,18 +469,15 @@ function insertHtmlPlaceholders(
     return { html, hasTemplateSyntax: false, changeCount: 0, errorCode: 'MAX_DEPTH_EXCEEDED' }
   }
 
-  // If no changes, return original HTML (avoid cheerio serialization diffs)
+  // Preserve the original markup when no edits are needed.
   if (tracker.count === 0 && !normalized.attributeChanged) {
     return { html, hasTemplateSyntax: false, changeCount: 0 }
   }
 
-  let updated = $(WRAPPER_TAG).html()
-  if (updated) {
-    const outputAttr = classAttribute === 'className' ? 'className' : 'class'
-    updated = updated.replace(/data-spiracss-classname/g, outputAttr)
-  }
+  const outputAttr = classAttribute === 'className' ? 'className' : 'class'
+  const updated = serializeChildren(wrappers[0]).replace(/data-spiracss-classname/g, outputAttr)
   const changeCount = tracker.count + (normalized.attributeChanged ? 1 : 0)
-  return { html: updated ?? html, hasTemplateSyntax: false, changeCount }
+  return { html: updated, hasTemplateSyntax: false, changeCount }
 }
 
 /* ---------- CLI main ---------- */

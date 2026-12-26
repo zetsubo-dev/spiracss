@@ -1,12 +1,26 @@
 import assert from 'assert'
 
-import type { NamingOptions } from '../src/generator-core'
+import { lintHtmlStructure, type NamingOptions } from '../src/generator-core'
 import { insertPlaceholders, insertPlaceholdersWithInfo } from '../src/html-format'
 
 const defaultNaming: NamingOptions = { blockCase: 'kebab' }
 
 describe('html-format: insertPlaceholders', () => {
   describe('Basic behavior', () => {
+    it('lints and formats consecutive unpaired low surrogates without throwing', () => {
+      const html = '<div>\uDC00\uDC00</div>'
+      assert.doesNotThrow(() => lintHtmlStructure(html, true, defaultNaming))
+      assert.strictEqual(insertPlaceholders(html, defaultNaming), '<div class="block-box">\uDC00\uDC00</div>')
+    })
+
+    it('preserves arrow functions in attribute values when inserting placeholders', () => {
+      const html = '<button onclick="items.map(x => x.id)"></button>'
+      assert.strictEqual(
+        insertPlaceholders(html, defaultNaming),
+        '<button onclick="items.map(x => x.id)" class="block-box"></button>'
+      )
+    })
+
     it('does not modify empty HTML', () => {
       const result = insertPlaceholders('', defaultNaming)
       assert.strictEqual(result, '')

@@ -62,7 +62,7 @@ Note: If you use npm, replace `pnpm exec` with `npx` or `npm exec`.
 
 HTML lint and HTML-to-SCSS require `spiracss.config.js` by default. If the project config is intentionally unavailable, pass `--allow-provisional` explicitly; the result uses fallback defaults and must not be treated as final project validation. Without that flag, the commands fail with `CONFIG_MISSING` (including JSON mode).
 
-## Solid 2 and JSX in 0.7.0
+## Solid 2 and JSX (0.7.0 or later)
 
 Set the dialect in the Solid package's `spiracss.config.js`. The default dialect keeps scalar JSX classes. Run the CLI in that package, pass the same resolved options to ESLint and open the package as a VS Code workspace folder.
 

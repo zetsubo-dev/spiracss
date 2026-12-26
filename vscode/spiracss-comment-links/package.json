@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/zetsubo-dev/spiracss.git"
   },
-  "version": "0.7.0",
+  "version": "0.7.1",
   "license": "MIT",
   "publisher": "spiracss",
   "icon": "images/icon.png",
@@ -53,7 +53,7 @@
     "@types/vscode": "^1.99.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.7.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.25.1",
     "npm-run-all": "^4.1.5",
     "oxfmt": "^0.77.0",

@@ -22,7 +22,6 @@ const excludeRequire = createRequire(c8Require.resolve('test-exclude'))
 const parents = [
   ['Mocha', mochaRequire],
   ['VS Code test CLI', cliRequire],
-  ['VSIX packager', vsceRequire],
   ['coverage test-exclude', excludeRequire]
 ]
 
@@ -85,7 +84,9 @@ for (const [name, parentRequire] of parents) {
     assert.equal(first.pattern(), 'src')
     assert.notEqual(typeof first.rest().pattern(), 'string')
   })
+}
 
+for (const [name, parentRequire] of [...parents, ['VSIX packager', vsceRequire]]) {
   test(`${name}: patched minimatch preserves include/exclude matching`, () => {
     assert.equal(parentRequire('minimatch/package.json').version, '11.0.10')
     const { minimatch } = parentRequire('minimatch')

@@ -2,7 +2,7 @@
  *  SpiraCSS HTML to SCSS - Core Generator (VS Code agnostic)
  * ========================================================= */
 
-import { type CheerioAPI, load } from 'cheerio'
+import { childElements, findTags, isTagElement, parseHtmlDocument, tags } from './html-document'
 import type { AnyNode, Element } from 'domhandler'
 import { lstatSync, readdirSync, realpathSync } from 'fs'
 import * as path from 'path'
@@ -28,17 +28,13 @@ const hasClassAttribute = (node: Element): boolean => {
   return typeof value === 'string' && value.trim() !== ''
 }
 
-function isTagElement(node: AnyNode): node is Element {
-  return node.type === 'tag'
-}
-
 function isRootCandidate(node: AnyNode): node is Element {
   if (!isTagElement(node)) return false
   return !ROOT_IGNORED_TAGS.has(node.tagName)
 }
 
 function isElement(node: AnyNode): node is Element {
-  return isTagElement(node) && hasClassAttribute(node as Element)
+  return isTagElement(node) && hasClassAttribute(node)
 }
 
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
@@ -205,13 +201,19 @@ const detectExplicitRoot = (html: string): 'html' | 'body' | null => {
   return null
 }
 
-const findExplicitRoot = ($: CheerioAPI, root: 'html' | 'body' | null): Element | undefined => {
-  if (root === 'html') return $('html').get().find(isTagElement)
-  if (root === 'body') return $('body').get().find(isTagElement)
-  return undefined
-}
+function parseRoots(source: string, isRootMode: boolean, sourceCodeLocationInfo = false) {
+  const explicitRoot = detectExplicitRoot(source)
+  const document = parseHtmlDocument(source, Boolean(explicitRoot), { scriptingEnabled: false, sourceCodeLocationInfo })
+  if (!isRootMode) return { roots: findTags(document, 'wrapper').flatMap(childElements), candidates: [] }
 
-const findFirstElement = ($: CheerioAPI): Element | undefined => $('*').get().find(isTagElement)
+  const candidates = explicitRoot ? [] : document.children.filter(isRootCandidate)
+  let first: Element | undefined
+  for (const tag of tags(document)) {
+    first ??= tag
+    if (!explicitRoot || tag.name === explicitRoot) return { roots: [tag], candidates }
+  }
+  return { roots: first ? [first] : [], candidates }
+}
 
 /* ---------- RegExp cache (for sanitize) ---------- */
 const RX = {
@@ -1327,7 +1329,7 @@ function collectAttributeSelectors(
 
   Object.entries(attribs).forEach(([key, value]) => {
     if (key === 'class' || key === 'data-spiracss-classname') return
-    // Boolean attributes (e.g., data-state only) become empty strings in cheerio, so treat them as empty selectors.
+    // Boolean attributes (e.g., data-state only) parse as empty strings, so treat them as empty selectors.
     // HTML lint/generation only targets selectorPolicy reserved keys (dataKeys/dataKey/ariaKeys); non-reserved keys are ignored.
     const normalizedValue = typeof value === 'string' ? value.trim() : ''
     if (policy.variant.dataKeys.includes(key)) {
@@ -1437,9 +1439,9 @@ const diagnosticTargetPath = (targetPath?: HtmlTargetPath): HtmlTargetPath | und
 
 type ElementQuery = (element: Element) => { children(): { get(): Element[] } }
 
-function logicalChildElements($: ElementQuery, elem: Element): Element[] {
+function logicalChildElements(elem: Element, getChildren: (element: Element) => Element[] = childElements): Element[] {
   if (elem.tagName.toLowerCase() !== 'template') {
-    return $(elem).children().get().filter(isTagElement)
+    return getChildren(elem)
   }
 
   const result: Element[] = []
@@ -1461,7 +1463,7 @@ type DepthExceeded = {
   targetPath: HtmlTargetPath
 }
 
-function findDepthExceeded($: ElementQuery, roots: Element[]): DepthExceeded | undefined {
+function findDepthExceeded(roots: Element[]): DepthExceeded | undefined {
   const stack = roots.map((root, index) => ({
     node: root,
     depth: 0,
@@ -1470,7 +1472,7 @@ function findDepthExceeded($: ElementQuery, roots: Element[]): DepthExceeded | u
   while (stack.length > 0) {
     const current = stack.pop()!
     if (current.depth > MAX_DEPTH) return { depth: current.depth, targetPath: current.targetPath }
-    logicalChildElements($, current.node).forEach((child, index) => {
+    logicalChildElements(current.node).forEach((child, index) => {
       stack.push({
         node: child,
         depth: current.depth + 1,
@@ -1495,7 +1497,7 @@ type ClassedRoot = {
   targetPath: HtmlTargetPath
 }
 
-function collectClassedDescendantRoots($: ElementQuery, roots: Element[]): ClassedRoot[] {
+function collectClassedDescendantRoots(roots: Element[]): ClassedRoot[] {
   const result: ClassedRoot[] = []
   const stack = roots
     .map((root, index) => ({
@@ -1512,7 +1514,7 @@ function collectClassedDescendantRoots($: ElementQuery, roots: Element[]): Class
       result.push({ element: current.element, targetPath: current.targetPath })
       continue
     }
-    const children = logicalChildElements($, current.element)
+    const children = logicalChildElements(current.element)
     for (let index = children.length - 1; index >= 0; index -= 1) {
       const child = children[index]
       stack.push({
@@ -1526,7 +1528,7 @@ function collectClassedDescendantRoots($: ElementQuery, roots: Element[]): Class
 }
 
 function collectDeep(
-  $: ElementQuery,
+  getChildren: (element: Element) => Element[],
   node: Element,
   naming: NamingOptions,
   policy: NormalizedSelectorPolicy,
@@ -1537,23 +1539,23 @@ function collectDeep(
 ): ComponentStructure[] {
   if (depth > MAX_DEPTH) return []
   const list: ComponentStructure[] = []
-  logicalChildElements($, node).forEach((ch, index) => {
+  logicalChildElements(node, getChildren).forEach((ch, index) => {
     const childTargetPath = [...targetPath, targetPathSegment(ch, index + 1)]
     const comp = isElement(ch)
-      ? buildTreeInternal($, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
+      ? buildTreeInternal(getChildren, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
       : null
     if (comp) {
       comp.viaDeep = true
       list.push(comp)
     } else {
-      list.push(...collectDeep($, ch, naming, policy, external, depth + 1, childTargetPath, aggregate))
+      list.push(...collectDeep(getChildren, ch, naming, policy, external, depth + 1, childTargetPath, aggregate))
     }
   })
   return list
 }
 
 function buildTreeInternal(
-  $: ElementQuery,
+  getChildren: (element: Element) => Element[],
   elem: Element,
   naming: NamingOptions,
   policy: NormalizedSelectorPolicy,
@@ -1582,14 +1584,14 @@ function buildTreeInternal(
     targetPath
   }
 
-  logicalChildElements($, elem).forEach((ch, index) => {
+  logicalChildElements(elem, getChildren).forEach((ch, index) => {
     const childTargetPath = [...targetPath, targetPathSegment(ch, index + 1)]
     const direct = isElement(ch)
-      ? buildTreeInternal($, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
+      ? buildTreeInternal(getChildren, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
       : null
     const comps = direct
       ? [direct]
-      : collectDeep($, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
+      : collectDeep(getChildren, ch, naming, policy, external, depth + 1, childTargetPath, aggregate)
     comps.forEach((c) => {
       const tgt = c.isIndependent ? node.independentChildren : node.nestedChildren
       if (!aggregate) {
@@ -1681,7 +1683,14 @@ export function buildTree(
   }
   const policy = normalizeSelectorPolicy(selectorPolicy)
   const external = normalizeExternalOptions(externalOptions)
-  return buildTreeInternal($, elem, naming, policy, external, resolvedDepth)
+  return buildTreeInternal(
+    (element) => $(element).children().get().filter(isTagElement),
+    elem,
+    naming,
+    policy,
+    external,
+    resolvedDepth
+  )
 }
 
 /* ---------- HTML Structure Lint ---------- */
@@ -1961,12 +1970,7 @@ function dynamicClassIssue(
   }
 }
 
-function lintClasslessTags(
-  $: CheerioAPI,
-  roots: Element[],
-  options: NormalizedHtmlLintOptions,
-  issues: HtmlLintIssue[]
-): void {
+function lintClasslessTags(roots: Element[], options: NormalizedHtmlLintOptions, issues: HtmlLintIssue[]): void {
   const walk = (
     elem: Element,
     path: string[],
@@ -1986,7 +1990,7 @@ function lintClasslessTags(
 
     if (currentMode === 'svg') {
       if (tag === 'foreignobject') {
-        logicalChildElements($, elem).forEach((child, index) =>
+        logicalChildElements(elem).forEach((child, index) =>
           walk(child, nextPath, 'html', depth + 1, index + 1, nextTargetPath)
         )
         return
@@ -1996,7 +2000,7 @@ function lintClasslessTags(
       } else if (options.classlessTagCheck && tag === 'svg' && !className && !options.classlessTagAllowlist.has(tag)) {
         issues.push(classlessTagIssue(tag, [...path, `<${tag}>`], siblingIndex, nextTargetPath))
       }
-      logicalChildElements($, elem).forEach((child, index) =>
+      logicalChildElements(elem).forEach((child, index) =>
         walk(child, nextPath, 'svg', depth + 1, index + 1, nextTargetPath)
       )
       return
@@ -2006,7 +2010,7 @@ function lintClasslessTags(
       if (tag === 'annotation-xml') {
         const encoding = elem.attribs?.encoding?.trim().toLowerCase()
         const annotationMode = encoding && HTML_ANNOTATION_ENCODINGS.has(encoding) ? 'html' : 'math'
-        logicalChildElements($, elem).forEach((child, index) =>
+        logicalChildElements(elem).forEach((child, index) =>
           walk(child, nextPath, annotationMode, depth + 1, index + 1, nextTargetPath)
         )
         return
@@ -2016,7 +2020,7 @@ function lintClasslessTags(
       } else if (options.classlessTagCheck && tag === 'math' && !className && !options.classlessTagAllowlist.has(tag)) {
         issues.push(classlessTagIssue(tag, [...path, `<${tag}>`], siblingIndex, nextTargetPath))
       }
-      logicalChildElements($, elem).forEach((child, index) =>
+      logicalChildElements(elem).forEach((child, index) =>
         walk(child, nextPath, 'math', depth + 1, index + 1, nextTargetPath)
       )
       return
@@ -2028,7 +2032,7 @@ function lintClasslessTags(
       } else if (options.classlessTagCheck && !className && !options.classlessTagAllowlist.has(tag)) {
         issues.push(classlessTagIssue(tag, [...path, `<${tag}>`], siblingIndex, nextTargetPath))
       }
-      logicalChildElements($, elem).forEach((child, index) =>
+      logicalChildElements(elem).forEach((child, index) =>
         walk(child, nextPath, 'svg', depth + 1, index + 1, nextTargetPath)
       )
       return
@@ -2040,7 +2044,7 @@ function lintClasslessTags(
       } else if (options.classlessTagCheck && !className && !options.classlessTagAllowlist.has(tag)) {
         issues.push(classlessTagIssue(tag, [...path, `<${tag}>`], siblingIndex, nextTargetPath))
       }
-      logicalChildElements($, elem).forEach((child, index) =>
+      logicalChildElements(elem).forEach((child, index) =>
         walk(child, nextPath, 'math', depth + 1, index + 1, nextTargetPath)
       )
       return
@@ -2049,7 +2053,7 @@ function lintClasslessTags(
     if (DOCUMENT_METADATA_TAGS.has(tag)) return
 
     if (DOCUMENT_SHELL_TAGS.has(tag) || CONDITIONAL_CONTAINER_TAGS.has(tag) || TABLE_STRUCTURE_TAGS.has(tag)) {
-      logicalChildElements($, elem).forEach((child, index) =>
+      logicalChildElements(elem).forEach((child, index) =>
         walk(child, nextPath, 'html', depth + 1, index + 1, nextTargetPath)
       )
       return
@@ -2065,7 +2069,7 @@ function lintClasslessTags(
       issues.push(classlessTagIssue(tag, [...path, `<${tag}>`], siblingIndex, nextTargetPath))
     }
 
-    logicalChildElements($, elem).forEach((child, index) =>
+    logicalChildElements(elem).forEach((child, index) =>
       walk(child, nextPath, 'html', depth + 1, index + 1, nextTargetPath)
     )
   }
@@ -2082,7 +2086,6 @@ type SourceIndexedElement = Element & {
 }
 
 type SourceLookup = {
-  $: CheerioAPI
   elementsByPath: Map<string, SourceIndexedElement>
   wrapperLength: number
   lineStarts: number[]
@@ -2096,7 +2099,7 @@ function targetPathKey(targetPath: NonNullable<HtmlLintIssue['targetPath']>): st
     .join('\u0000')
 }
 
-function buildSourceElementIndex($: CheerioAPI, roots: Element[]): Map<string, SourceIndexedElement> {
+function buildSourceElementIndex(roots: Element[]): Map<string, SourceIndexedElement> {
   const elementsByPath = new Map<string, SourceIndexedElement>()
   const stack = roots.map((root, index) => ({
     element: root,
@@ -2107,7 +2110,7 @@ function buildSourceElementIndex($: CheerioAPI, roots: Element[]): Map<string, S
     const current = stack.pop()!
     elementsByPath.set(current.pathKey, current.element as SourceIndexedElement)
     if (current.depth >= MAX_DIAGNOSTIC_PATH_DEPTH) continue
-    const children = logicalChildElements($, current.element)
+    const children = logicalChildElements(current.element)
     for (let index = children.length - 1; index >= 0; index -= 1) {
       const child = children[index]
       stack.push({
@@ -2130,21 +2133,9 @@ function buildLineStarts(sourceHtml: string): number[] {
 
 function createSourceLookup(sourceHtml: string, isRootMode: boolean): SourceLookup {
   const source = isRootMode ? sourceHtml : `<wrapper>${sourceHtml}</wrapper>`
-  const explicitRoot = detectExplicitRoot(source)
-  const loadWithSourceIndices = load as unknown as (
-    content: string,
-    options: Record<string, unknown>,
-    isDocument?: boolean
-  ) => CheerioAPI
-  const $: CheerioAPI = explicitRoot
-    ? loadWithSourceIndices(source, { scriptingEnabled: false, sourceCodeLocationInfo: true })
-    : loadWithSourceIndices(source, { scriptingEnabled: false, sourceCodeLocationInfo: true }, false)
-  const roots = isRootMode
-    ? [findExplicitRoot($, explicitRoot) ?? findFirstElement($)].filter((root): root is Element => Boolean(root))
-    : $('wrapper').children().get().filter(isTagElement)
+  const { roots } = parseRoots(source, isRootMode, true)
   return {
-    $,
-    elementsByPath: buildSourceElementIndex($, roots),
+    elementsByPath: buildSourceElementIndex(roots),
     wrapperLength: isRootMode ? 0 : '<wrapper>'.length,
     lineStarts: buildLineStarts(sourceHtml)
   }
@@ -2233,10 +2224,7 @@ export function lintHtmlStructure(
 ): HtmlLintIssue[] {
   const raw = isRootMode ? rawHtml : `<wrapper>${rawHtml}</wrapper>`
   const sanitized = sanitizeHtml(raw, jsxClassBindings)
-  const explicitRoot = detectExplicitRoot(sanitized)
-  const $: CheerioAPI = explicitRoot
-    ? load(sanitized, { scriptingEnabled: false })
-    : load(sanitized, { scriptingEnabled: false }, false)
+  const { roots: parsedRoots, candidates } = parseRoots(sanitized, isRootMode)
   const policy = normalizeSelectorPolicy(selectorPolicy)
   const external = normalizeExternalOptions(externalOptions)
   const htmlLint = normalizeHtmlLintOptions(htmlLintOptions)
@@ -2263,20 +2251,16 @@ export function lintHtmlStructure(
   let roots: ClassedRoot[]
   let classlessRoots: Element[]
   if (isRootMode) {
-    if (!explicitRoot) {
-      const rootElements = $.root().children().get().filter(isRootCandidate)
-      if (rootElements.length > 1) {
-        issues.push({
-          code: 'MULTIPLE_ROOT_ELEMENTS',
-          message: 'Multiple root elements found. Root mode expects a single root element.',
-          baseClass: '',
-          path: [],
-          targetPath: [targetPathSegment(rootElements[0], 1)]
-        })
-      }
+    if (candidates.length > 1) {
+      issues.push({
+        code: 'MULTIPLE_ROOT_ELEMENTS',
+        message: 'Multiple root elements found. Root mode expects a single root element.',
+        baseClass: '',
+        path: [],
+        targetPath: [targetPathSegment(candidates[0], 1)]
+      })
     }
-    const explicitNode = findExplicitRoot($, explicitRoot)
-    const node = explicitNode ?? findFirstElement($)
+    const [node] = parsedRoots
     if (!node) {
       issues.push({
         code: 'INVALID_BASE_CLASS',
@@ -2289,7 +2273,7 @@ export function lintHtmlStructure(
     }
     classlessRoots = [node]
     const nodeTargetPath = [targetPathSegment(node, 1)]
-    const exceededDepth = findDepthExceeded($, [node])
+    const exceededDepth = findDepthExceeded([node])
     if (exceededDepth !== undefined) issues.push(depthExceededIssue(exceededDepth.depth, exceededDepth.targetPath))
     if (!hasClassAttribute(node)) {
       issues.push({
@@ -2299,26 +2283,35 @@ export function lintHtmlStructure(
         path: [],
         targetPath: nodeTargetPath
       })
-      const descendantRoots = collectClassedDescendantRoots($, [node])
+      const descendantRoots = collectClassedDescendantRoots([node])
       for (const rootEl of descendantRoots) {
-        const tree = buildTreeInternal($, rootEl.element, naming, policy, external, 0, rootEl.targetPath, false)
+        const tree = buildTreeInternal(
+          childElements,
+          rootEl.element,
+          naming,
+          policy,
+          external,
+          0,
+          rootEl.targetPath,
+          false
+        )
         if (!tree) continue
         lintNodeStructure(tree, null, null, naming, policy, external, [], false, false, issues)
       }
-      lintClasslessTags($, classlessRoots, htmlLint, issues)
+      lintClasslessTags(classlessRoots, htmlLint, issues)
       attachSourcePositions(issues, rawHtml, isRootMode)
       return finish()
     }
     roots = [{ element: node, targetPath: nodeTargetPath }]
   } else {
-    classlessRoots = $('wrapper').children().get().filter(isTagElement)
-    const exceededDepth = findDepthExceeded($, classlessRoots)
+    classlessRoots = parsedRoots
+    const exceededDepth = findDepthExceeded(classlessRoots)
     if (exceededDepth !== undefined) issues.push(depthExceededIssue(exceededDepth.depth, exceededDepth.targetPath))
-    roots = collectClassedDescendantRoots($, classlessRoots)
+    roots = collectClassedDescendantRoots(classlessRoots)
   }
   if (roots.length === 0) {
     if (!isRootMode) {
-      lintClasslessTags($, classlessRoots, htmlLint, issues)
+      lintClasslessTags(classlessRoots, htmlLint, issues)
     }
     issues.push({
       code: 'INVALID_BASE_CLASS',
@@ -2331,12 +2324,12 @@ export function lintHtmlStructure(
   }
 
   for (const rootEl of roots) {
-    const tree = buildTreeInternal($, rootEl.element, naming, policy, external, 0, rootEl.targetPath, false)
+    const tree = buildTreeInternal(childElements, rootEl.element, naming, policy, external, 0, rootEl.targetPath, false)
     if (!tree) continue
     lintNodeStructure(tree, null, null, naming, policy, external, [], true, isRootMode, issues)
   }
 
-  lintClasslessTags($, classlessRoots, htmlLint, issues)
+  lintClasslessTags(classlessRoots, htmlLint, issues)
   attachSourcePositions(issues, rawHtml, isRootMode)
 
   return finish()
@@ -2601,23 +2594,16 @@ export function generateFromHtml(
 ): GeneratedFile[] {
   const raw = isRootMode ? rawHtml : `<wrapper>${rawHtml}</wrapper>`
   const sanitized = sanitizeHtml(raw, opts.jsxClassBindings)
-  const explicitRoot = detectExplicitRoot(sanitized)
-  const $: CheerioAPI = explicitRoot
-    ? load(sanitized, { scriptingEnabled: false })
-    : load(sanitized, { scriptingEnabled: false }, false)
+  const { roots: parsedRoots, candidates } = parseRoots(sanitized, isRootMode)
   const policy = normalizeSelectorPolicy(opts.selectorPolicy)
   const external = normalizeExternalOptions(opts.external)
 
   let roots: Element[]
   if (isRootMode) {
-    if (!explicitRoot) {
-      const rootElements = $.root().children().get().filter(isRootCandidate)
-      if (rootElements.length > 1) {
-        throw new Error('Multiple root elements found. Root mode expects a single root element.')
-      }
+    if (candidates.length > 1) {
+      throw new Error('Multiple root elements found. Root mode expects a single root element.')
     }
-    const explicitNode = findExplicitRoot($, explicitRoot)
-    const node = explicitNode ?? findFirstElement($)
+    const [node] = parsedRoots
     if (!node) {
       throw new Error('No root element found.')
     }
@@ -2626,20 +2612,20 @@ export function generateFromHtml(
     }
     roots = [node]
   } else {
-    roots = $('wrapper').children().get().filter(isElement)
+    roots = parsedRoots.filter(hasClassAttribute)
     if (roots.length === 0) {
       throw new Error('No elements with a class attribute found.')
     }
   }
 
-  const exceededDepth = findDepthExceeded($, roots)
+  const exceededDepth = findDepthExceeded(roots)
   if (exceededDepth !== undefined) {
     throw new Error(depthExceededIssue(exceededDepth.depth, exceededDepth.targetPath).message)
   }
 
   const rootTrees: ComponentStructure[] = []
   for (const rootEl of roots) {
-    const tree = buildTree($, rootEl, opts.naming, policy, external)
+    const tree = buildTreeInternal(childElements, rootEl, opts.naming, policy, external)
     if (!tree || !tree.isIndependent) continue
     tree.isRoot = isRootMode
     rootTrees.push(tree)
@@ -2875,26 +2861,22 @@ export function generateFromMarkupDocument(
 export function summarizeRootBlocks(rawHtml: string, isRootMode: boolean, opts: GeneratorOptions): RootBlockSummary[] {
   const raw = isRootMode ? rawHtml : `<wrapper>${rawHtml}</wrapper>`
   const sanitized = sanitizeHtml(raw, opts.jsxClassBindings)
-  const explicitRoot = detectExplicitRoot(sanitized)
-  const $: CheerioAPI = explicitRoot
-    ? load(sanitized, { scriptingEnabled: false })
-    : load(sanitized, { scriptingEnabled: false }, false)
+  const { roots: parsedRoots } = parseRoots(sanitized, isRootMode)
   const policy = normalizeSelectorPolicy(opts.selectorPolicy)
   const external = normalizeExternalOptions(opts.external)
 
   let roots: Element[]
   if (isRootMode) {
-    const explicitNode = findExplicitRoot($, explicitRoot)
-    const node = explicitNode ?? findFirstElement($)
+    const [node] = parsedRoots
     if (!node || !hasClassAttribute(node)) return []
     roots = [node]
   } else {
-    roots = $('wrapper').children().get().filter(isElement)
+    roots = parsedRoots.filter(hasClassAttribute)
   }
 
   const counts = new Map<string, number>()
   for (const rootEl of roots) {
-    const tree = buildTree($, rootEl, opts.naming, policy, external)
+    const tree = buildTreeInternal(childElements, rootEl, opts.naming, policy, external)
     if (!tree || !tree.isIndependent) continue
     const current = counts.get(tree.baseClass) ?? 0
     counts.set(tree.baseClass, current + 1)

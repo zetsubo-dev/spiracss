@@ -1,6 +1,6 @@
 {
   "name": "@spiracss/stylelint-plugin",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "description": "Stylelint plugin enforcing SpiraCSS conventions for class structure, property placement, interaction scope/properties, keyframes naming, pseudo nesting, page layer, and rel-comment links.",
   "homepage": "https://spiracss.jp",
@@ -58,7 +58,7 @@
   },
   "dependencies": {
     "postcss": "^8.5.32",
-    "postcss-selector-parser": "^7.1.7",
+    "postcss-selector-parser": "^7.1.8",
     "postcss-value-parser": "^4.2.0",
     "safe-regex": "^2.1.1"
   },

@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.7.1
+
+- Require `postcss-selector-parser` `^7.1.8` for its security fixes. Stylelint rules are unchanged.
+
 ## 0.7.0
 
 - Align the version with the HTML CLI. Stylelint rules are unchanged.

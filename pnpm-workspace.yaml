@@ -4,15 +4,12 @@ packages:
 allowBuilds:
   '@vscode/vsce-sign': true
   esbuild: true
-  keytar: true
 
 # Security fixes outside upstream dependency ranges. Keep these parent-scoped:
 # Mocha 12's ESM constructor is incompatible with @vscode/test-cli 0.0.15.
 # Verify the replacement APIs with `pnpm test:tooling` and the full package tests.
 # Remove each override when its upstream parent requires a patched version.
 overrides:
-  'cheerio-select@2.1.0>css-what': 8.1.0
-  'css-select@5.2.2>css-what': 8.1.0
   'npm-run-all@4.1.5>cross-spawn': 7.1.2
   'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
   'eslint@10.14.0>minimatch': 11.0.10
@@ -24,7 +21,6 @@ overrides:
   'mocha@11.8.0>minimatch': 11.0.10
   '@vscode/test-cli@0.0.15>glob': 14.0.7
   '@vscode/test-cli@0.0.15>minimatch': 11.0.10
-  '@vscode/vsce@3.9.2>glob': 14.0.7
-  '@vscode/vsce@3.9.2>minimatch': 11.0.10
+  '@vscode/vsce@4.1.1>minimatch': 11.0.10
   'test-exclude@8.0.0>glob': 14.0.7
   'test-exclude@8.0.0>minimatch': 11.0.10

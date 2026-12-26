@@ -32,8 +32,8 @@ describe('HTML attribute and namespace evidence', () => {
       const issue = result.native.errors.find((issue) => issue.code === 'INVALID_BASE_CLASS')
       assert.ok(issue, JSON.stringify(result.native.errors))
       assert.strictEqual(issue.baseClass, 'Bad_Name')
-      assert.deepStrictEqual(issue.range, [5, 10])
-      assert.ok(issue.range[0] > 0 && issue.range[1] <= source.indexOf('>'))
+      assert.deepStrictEqual(issue.range, [12, 20])
+      assert.strictEqual(source.slice(...issue.range), issue.baseClass)
       assert.ok(!result.native.errors.some((issue) => issue.code === 'DYNAMIC_CLASS_UNRESOLVED'))
       assert.deepStrictEqual(
         result.native.errors.filter((issue) => issue.code === 'SOURCE_RELATION_UNRESOLVED').map((issue) => issue.range),

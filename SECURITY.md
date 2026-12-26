@@ -2,16 +2,17 @@
 
 ## Node.js 24 LTS
 
-The v0.7.0 npm packages require Node.js `>=24.24.0 <25`. Development uses
+The v0.7.1 npm packages require Node.js `>=24.24.0 <25`. Development uses
 [Node.js 24.24.0](https://nodejs.org/en/blog/release/v24.24.0). Keep Node.js
 current within the 24.x LTS line. A dependency audit does not check the runtime.
 
 ## Dependency audit
 
-The HTML CLI bundles Cheerio. Both cheerio-select 2.1.0 and css-select 5.2.2
-resolve [css-what 8.1.0](https://github.com/advisories/GHSA-2xp8-p559-r942).
-Cheerio is a build dependency. The published declarations describe the DOM
-operations used by the generator without importing Cheerio.
+The HTML CLI and the HTML to SCSS extension bundle parse5 8.1.1 and
+parse5-htmlparser2-tree-adapter 8.0.2. Neither bundle includes Cheerio or
+domutils. The generator's public declarations still use domhandler 5.
+The Stylelint plugin requires `postcss-selector-parser` `^7.1.8`.
+
 The workspace also uses cross-spawn 7.1.2 for npm-run-all and older 7.x resolutions.
 Remove each override when its parent requires a fixed release.
 
@@ -27,8 +28,8 @@ specific parent versions inspected during this migration:
 | ---------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `diff@8.0.3`                 | Mocha 11.8.0                                                          | [DoS](https://github.com/advisories/GHSA-73rr-hh4g-fpgx)                                                                                                                                |
 | `serialize-javascript@7.1.4` | Mocha 11.8.0                                                          | [RCE](https://github.com/advisories/GHSA-5c6j-r48x-rmvq), [CPU exhaustion](https://github.com/advisories/GHSA-qj8w-gfj5-8c6v), [XSS](https://github.com/advisories/GHSA-m5mm-p8h7-m29v) |
-| `glob@14.0.7`                | Mocha 11.8.0, VS Code test CLI 0.0.15, VSCE 3.9.2, test-exclude 8.0.0 | [Cancellation bypass](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)                                                                                                                |
-| `minimatch@11.0.10`           | The same four parents                                                 | [DoS](https://github.com/advisories/GHSA-g3hv-75wg-m249)                                                                                                                                |
+| `glob@14.0.7`                | Mocha 11.8.0, VS Code test CLI 0.0.15, test-exclude 8.0.0             | [Cancellation bypass](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)                                                                                                                |
+| `minimatch@11.0.10`           | The same three parents and VSCE 4.1.1                                 | [DoS](https://github.com/advisories/GHSA-g3hv-75wg-m249)                                                                                                                                |
 | `minimatch@11.0.10`           | ESLint 10.14.0, `@eslint/config-array` 0.23.5                            | [Globparts amplification DoS](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
 | `minimatch@11.0.10`           | `@typescript-eslint/typescript-estree` 8.72.1                           | [Globparts amplification DoS](https://github.com/advisories/GHSA-g3hv-75wg-m249) |
 

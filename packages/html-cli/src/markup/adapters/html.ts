@@ -15,7 +15,7 @@ export function parseHtmlSource(source: string, _mode: HtmlLintMode, config: Mar
   const policy = createMarkupRuleContext(config).policy
   const relevant = new Set(['class', ...policy.variant.dataKeys, policy.state.dataKey, ...policy.state.ariaKeys])
   const observed = new Map<number, HtmlStartTag>()
-  // This thin hook intentionally targets parse5 7.3.0's @internal Parser.
+  // This thin hook intentionally targets parse5 8.1.1's @internal Parser.
   // Contract tests cover dropped select tokens, foster parenting and raw text.
   class ObservedParser extends Parser<DefaultTreeAdapterMap> {
     override onStartTag(token: Token.TagToken): void {

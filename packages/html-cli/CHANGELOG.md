@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## 0.7.1
+
+- Update the HTML parser to parse5 8.1.1 and remove Cheerio and domutils from the bundle.
+- Handle consecutive unpaired low surrogates during linting and formatting.
+- Highlight the invalid class name when the next attribute has no separating space. Some malformed WebC expressions now produce syntax errors.
+
 ## 0.7.0
 
 - Enable Solid 2 with `jsx: { dialect: 'solid' }`. SpiraCSS reads only `class`, processes nested arrays and objects in order and removes keys assigned `false`. Zero-argument reads of local signal and memo getters and recognized child function parameters can share a condition.

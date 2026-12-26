@@ -22,7 +22,7 @@ Not a better ruleset — a fundamentally different approach.
 
 ## Solid 2
 
-With SpiraCSS 0.7.0, set `jsx: { dialect: 'solid' }` in the Solid package's `spiracss.config.js`. The [HTML CLI](packages/html-cli/README.md), ESLint rule and VS Code generator share the same JSX analysis. Other JSX projects keep the default dialect. React DOM portals and Vue Teleport content need their own Block.
+With SpiraCSS 0.7.0 or later, set `jsx: { dialect: 'solid' }` in the Solid package's `spiracss.config.js`. The [HTML CLI](packages/html-cli/README.md), ESLint rule and VS Code generator share the same JSX analysis. Other JSX projects keep the default dialect. React DOM portals and Vue Teleport content need their own Block.
 
 Write each Element directly under its intended parent. JSX children include fragments, arrays, `?:`, `&&`, `||`, `??`, inline function returns and JSX inside calls, including optional calls. A single same-scope `const x = <Item/>` can link through one direct `{x}` child. Reuse, aliases, data lookups such as `item.body`, calls to local renderers and values passed by `Show` or `For` do not establish a parent. Make shared UI a separate Block component. Even `describe(<div class="icon-box"/>)` places JSX at the call site. For text, use `describe(title)`.
 
@@ -56,7 +56,7 @@ Beta
 
 ## Monorepo Development
 
-- Version 0.7.0 requires Node.js >= 24.24.0 and < 25.
+- Version 0.7.1 requires Node.js >= 24.24.0 and < 25.
 - Node.js: 24.24.0 (Node.js 24 LTS; `.node-version`)
 - Package manager: `pnpm` (`pnpm-workspace.yaml`)
 - Install workspace dependencies from the repo root: `pnpm install`

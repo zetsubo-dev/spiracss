@@ -2,6 +2,10 @@
 
 All notable changes to this extension will be documented in this file.
 
+## 0.7.1
+
+- Bundle HTML CLI 0.7.1 with parse5 8.1.1 for validation, placeholder insertion and SCSS generation. Remove Cheerio and domutils from the extension bundle.
+
 ## 0.7.0
 
 - Bundle HTML CLI 0.7.0 for validation and SCSS generation from the current selection.
